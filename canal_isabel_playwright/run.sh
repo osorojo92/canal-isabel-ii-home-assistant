@@ -95,6 +95,13 @@ echo
 
 
 # ============================================================
+# MIGRACION DE ARCHIVOS COMPARTIDOS
+# ============================================================
+
+python3 /app/canal_paths.py || exit 25
+python3 -c 'from canal_playwright import notify_data_refresh; notify_data_refresh("startup")' || true
+
+# ============================================================
 # XVFB
 # ============================================================
 
@@ -317,7 +324,7 @@ do
 
         echo "Proceso finalizado parcialmente: revisar canal_estado.json."
 
-    elif [ "$EXIT_CODE" -eq 30 ]; then
+    elif [ "$EXIT_CODE" -eq 30 ] || [ "$EXIT_CODE" -eq 31 ]; then
 
         echo "Autenticación requerida."
         echo "Cambia mode a login y reinicia el add-on."

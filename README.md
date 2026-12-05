@@ -10,8 +10,8 @@ Add-on para Home Assistant que descarga automáticamente las telelecturas del Ca
 - Perfil de navegador persistente dentro del `addon_config`.
 - Ejecución automática con Chromium visible dentro de Xvfb, sin intervención habitual.
 - Selección automática de consumo horario.
-- CSV en `/share/canal_consumo_horario.csv`.
-- Estado en `/share/canal_estado.json`.
+- CSV en `/share/canal_isabel_ii/canal_consumo_horario.csv`.
+- Estado en `/share/canal_isabel_ii/canal_estado.json`.
 - Evento genérico de Home Assistant cuando es necesario volver a autenticarse.
 - El aviso de autenticación se emite una sola vez por incidencia, aunque el proceso se ejecute periódicamente.
 - Recuperación automática opcional de sesiones caducadas con un único intento por incidencia.
@@ -47,6 +47,10 @@ Si la sesión caduca y `auto_relogin` está activado, el add-on realiza un únic
 Si aparece CAPTCHA o el intento automático falla, no vuelve a insistir en las siguientes ejecuciones de esa misma incidencia. Publica `type: auth_required` una sola vez para que el usuario pueda reaccionar mediante una automatización propia. El CAPTCHA nunca se intenta resolver ni eludir automáticamente.
 
 Las credenciales se configuran en las opciones del add-on mediante `username`, `password` y `user_type`. La contraseña se muestra enmascarada en la interfaz.
+
+## Organización de datos
+
+Desde 1.4.0 los seis archivos compartidos se migran automáticamente a `/share/canal_isabel_ii/`. Actualizar las rutas de lectura en Home Assistant; consultar DOCS.md para migración y el evento genérico `data_refresh`. No hay cambios en el perfil privado ni nuevas dependencias externas.
 
 ## Descarga de facturas
 

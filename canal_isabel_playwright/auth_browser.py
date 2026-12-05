@@ -25,7 +25,9 @@ from auto_login import (
 CONFIG_DIR = Path("/config")
 PROFILE_DIR = CONFIG_DIR / "browser_profile"
 
-STATUS_FILE = Path("/share/canal_estado.json")
+from canal_paths import STATUS_FILE, RESUMEN_FILE, FACTURAS_FILE
+from data_integrity import data_freshness, publish_validated
+from canal_playwright import notify_data_refresh
 
 SESSION_FILE = CONFIG_DIR / "canal_session.json"
 SESSION_STORAGE_FILE = CONFIG_DIR / "canal_session_storage.json"
@@ -143,18 +145,14 @@ def write_status(
         "mensaje": message,
         "ultima_ejecucion": datetime.now().astimezone().isoformat(),
         "modo": "login",
+        "telelecturas": data_freshness(RESUMEN_FILE, "telelecturas", "no_ejecutado"),
+        "facturas": data_freshness(FACTURAS_FILE, "facturas", "no_ejecutado"),
     }
 
     try:
 
-        STATUS_FILE.write_text(
-            json.dumps(
-                data,
-                ensure_ascii=False,
-                separators=(",", ":"),
-            ),
-            encoding="utf-8",
-        )
+        publish_validated(None, None, {STATUS_FILE: data})
+        notify_data_refresh("login_status")
 
     except Exception as err:
 

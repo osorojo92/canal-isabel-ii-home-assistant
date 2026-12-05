@@ -35,16 +35,11 @@ from auto_login import (
 
 CONFIG_DIR = Path("/config")
 PROFILE_DIR = CONFIG_DIR / "browser_profile"
-SHARE_DIR = Path("/share")
-
-CSV_FILE = SHARE_DIR / "canal_consumo_horario.csv"
-STATUS_FILE = SHARE_DIR / "canal_estado.json"
-
-RESUMEN_FILE = SHARE_DIR / "canal_resumen.json"
-HISTORICO_FILE = SHARE_DIR / "canal_historico_diario.json"
-
-FACTURAS_CSV_FILE = SHARE_DIR / "canal_facturas.csv"
-FACTURAS_FILE = SHARE_DIR / "canal_facturas.json"
+# Los archivos compartidos se migran antes de arrancar el navegador.
+from canal_paths import (
+    SHARE_DIR, CSV_FILE, STATUS_FILE, RESUMEN_FILE, HISTORICO_FILE,
+    FACTURAS_CSV_FILE, FACTURAS_FILE,
+)
 
 SESSION_FILE = CONFIG_DIR / "canal_session.json"
 SESSION_STORAGE_FILE = CONFIG_DIR / "canal_session_storage.json"
@@ -265,6 +260,15 @@ def fire_home_assistant_event(
         )
 
     return False
+
+
+def notify_data_refresh(reason: str = "auto_finished") -> None:
+    """Avisar a HA tras cerrar el proceso; no se envían datos personales."""
+    fire_home_assistant_event({
+        "type": "data_refresh",
+        "source": "canal_isabel_ii_playwright",
+        "reason": reason,
+    })
 
 
 def emit_auth_required_once(
@@ -3590,3 +3594,6 @@ if __name__ == "__main__":
         sys.exit(
             99
         )
+
+    finally:
+        notify_data_refresh()

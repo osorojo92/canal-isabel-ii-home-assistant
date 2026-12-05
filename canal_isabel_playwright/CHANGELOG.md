@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.4.0] - 2026-12-05
+
+### Changed
+
+- Todos los datos compartidos se organizan en /share/canal_isabel_ii/ con los mismos nombres.
+- Migración de los seis archivos al arrancar: comprobación SHA-256, sin sobrescribir destinos distintos y sin duplicados al terminar. Si existe conflicto, se detiene el arranque conservando los datos.
+- Evento genérico canal_isabel_ii_event, type: data_refresh, al arrancar y tras cada ejecución automática, incluidos errores, y cambios de estado en modo login.
+- Estado de login escrito atómicamente, con información de validez y antigüedad de los archivos disponibles.
+- Se conserva el perfil privado, la autenticación, periodicidad y distribución local. No se modifican selectores de descarga.
+
+### Migration
+
+- Adaptar lectores de /share/canal_*.json a /share/canal_isabel_ii/canal_*.json. Ver DOCS.md.
+- Pruebas locales de migración, conflictos y reanudación.
+
+
 ## [1.3.9] - 2026-12-05
 
 ### Fixed
