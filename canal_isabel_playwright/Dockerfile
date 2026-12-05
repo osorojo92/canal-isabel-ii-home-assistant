@@ -1,7 +1,7 @@
 ARG BUILD_VERSION
 ARG BUILD_ARCH
 
-FROM mcr.microsoft.com/playwright/python:v1.61.0-noble
+FROM ubuntu:24.04
 
 ARG BUILD_VERSION
 ARG BUILD_ARCH
@@ -10,11 +10,19 @@ ENV ADDON_VERSION="${BUILD_VERSION}"
 ENV PYTHONUNBUFFERED=1
 ENV TZ=Europe/Madrid
 ENV DISPLAY=:99
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+ENV VIRTUAL_ENV=/opt/venv
+ENV PATH="/opt/venv/bin:${PATH}"
 
 WORKDIR /app
 
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates \
+        tzdata \
+        python3 \
+        python3-venv \
+        xauth \
         dbus-x11 \
         fonts-liberation \
         git \
@@ -25,7 +33,18 @@ RUN apt-get update \
         xvfb \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir playwright==1.61.0
+# Instalar solo Chromium y sus dependencias; conservar el headless shell
+# por compatibilidad. Firefox y WebKit no entran en ninguna capa.
+RUN /usr/bin/python3 -m venv "$VIRTUAL_ENV" \
+    && python3 -m pip install --no-cache-dir playwright==1.61.0 \
+    && DEBIAN_FRONTEND=noninteractive python3 -m playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/* /root/.cache/pip \
+    && apt-get clean
+
+# Prueba de construccion sin acceder a Canal ni al perfil real:
+# verifica que Chromium visible funciona en Xvfb con el contexto persistente.
+RUN xvfb-run -a python3 -c 'import tempfile; from playwright.sync_api import sync_playwright; t = tempfile.TemporaryDirectory(); p = sync_playwright().start(); c = p.chromium.launch_persistent_context(t.name, headless=False); page = c.pages[0] if c.pages else c.new_page(); page.goto("data:text/html,<title>Canal smoke test</title>"); assert page.title() == "Canal smoke test"; c.close(); p.stop(); t.cleanup()' \
+    && rm -rf /root/.cache/fontconfig
 
 # noVNC oficial 1.6.0
 RUN python3 - <<'PY'

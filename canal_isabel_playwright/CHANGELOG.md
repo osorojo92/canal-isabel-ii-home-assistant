@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.6] - 2026-12-05
+
+### Changed
+
+- Imagen base Ubuntu 24.04 LTS en lugar de la imagen completa de Playwright, manteniendo Playwright 1.61.0.
+- Instalación exclusiva de Chromium, su headless shell y las dependencias necesarias; Firefox y WebKit dejan de formar parte de la imagen.
+- Entorno virtual Python propio y limpieza de cachés de instalación para reducir el tamaño.
+- Se conservan noVNC, nginx, Xvfb, la configuración, el perfil persistente y los flujos de autenticación y descarga.
+
+### Validation
+
+- Prueba durante la construcción de Chromium visible con Xvfb y un perfil temporal, sin acceder a Canal ni a datos de usuario.
+
 ## [1.3.5] - 2026-10-04
 
 ### Fixed
