@@ -18,6 +18,8 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
+from browser_cache import DISK_CACHE_ARG, close_and_clean
+
 from auto_login import (
     attempt_auto_relogin,
     clear_auto_relogin_attempt_marker,
@@ -110,7 +112,7 @@ def write_json_atomic(
         json.dumps(
             data,
             ensure_ascii=False,
-            indent=2,
+            separators=(",", ":"),
         ),
         encoding="utf-8",
     )
@@ -408,12 +410,7 @@ def fail(
             reason=auth_reason,
         )
 
-    try:
-        context.close()
-
-    except Exception:
-        pass
-
+    # El finally de main cierra el contexto y limpia la caché.
     raise SystemExit(
         code
     )
@@ -3376,6 +3373,7 @@ def main() -> None:
                 "--no-sandbox",
                 "--disable-dev-shm-usage",
                 "--disable-gpu",
+                DISK_CACHE_ARG,
             ],
         )
 
@@ -3751,12 +3749,7 @@ def main() -> None:
             )
 
         finally:
-
-            try:
-                context.close()
-
-            except Exception:
-                pass
+            close_and_clean(context, PROFILE_DIR, _LOGGER)
 
 
 # ============================================================

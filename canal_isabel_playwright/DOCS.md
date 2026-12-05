@@ -13,7 +13,7 @@
 
 ## Modo automático
 
-El add-on reutiliza el mismo perfil persistente y descarga las telelecturas con Chromium headless.
+El add-on reutiliza el mismo perfil persistente y descarga las telelecturas con Chromium visible dentro de Xvfb, sin requerir intervención del usuario.
 
 Archivos de salida:
 
@@ -109,3 +109,10 @@ Si el intento tiene éxito, la nueva sesión se guarda mediante el flujo normal.
 Desde la versión 1.3.5 el login automático prioriza selectores confirmados de la Oficina Virtual: `#btnEntrar` para abrir el modal, `#radioParticularLoginDesktop` para el perfil Particular, `#numeroDocumento` para el usuario, `#passwordFieldHidden` para la contraseña y `button.btn-login` dentro del formulario para enviar el acceso.
 
 Si aparece Cookiebot, el add-on selecciona `Solo usar cookies necesarias` antes de interactuar con el formulario para evitar que el banner intercepte los clics.
+
+
+## Almacenamiento del navegador
+
+Desde la versión 1.3.7 se instala únicamente Chromium completo (sin Headless Shell). Ambos modos solicitan un límite de caché de disco de 20 MiB; no es una cuota de todo el perfil. Tras cerrar correctamente el contexto se eliminan únicamente carpetas de caché regenerables conocidas. No se eliminan cookies, Local Storage, Session Storage, IndexedDB, Service Worker, preferencias ni archivos de sesión por esta limpieza. Si el perfil está bloqueado o el cierre falla, se omite. La prueba limpia de credenciales en modo login conserva su comportamiento anterior.
+
+La imagen se sigue construyendo e instalando localmente mediante Home Assistant, sin registro adicional de imágenes.

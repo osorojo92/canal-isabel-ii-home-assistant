@@ -25,7 +25,6 @@ RUN apt-get update \
         xauth \
         dbus-x11 \
         fonts-liberation \
-        git \
         nginx \
         openbox \
         websockify \
@@ -33,11 +32,11 @@ RUN apt-get update \
         xvfb \
     && rm -rf /var/lib/apt/lists/*
 
-# Instalar solo Chromium y sus dependencias; conservar el headless shell
-# por compatibilidad. Firefox y WebKit no entran en ninguna capa.
+# Ambos modos usan Chromium visible dentro de Xvfb.
+# No instalar Headless Shell, Firefox ni WebKit.
 RUN /usr/bin/python3 -m venv "$VIRTUAL_ENV" \
     && python3 -m pip install --no-cache-dir playwright==1.61.0 \
-    && DEBIAN_FRONTEND=noninteractive python3 -m playwright install --with-deps chromium \
+    && DEBIAN_FRONTEND=noninteractive python3 -m playwright install --with-deps --no-shell chromium \
     && rm -rf /var/lib/apt/lists/* /root/.cache/pip \
     && apt-get clean
 
@@ -73,6 +72,13 @@ PY
 COPY canal_playwright.py /app/canal_playwright.py
 COPY auth_browser.py /app/auth_browser.py
 COPY auto_login.py /app/auto_login.py
+COPY browser_cache.py /app/browser_cache.py
+COPY tests/test_browser_cache.py /app/tests/test_browser_cache.py
+
+# Pruebas locales, sin credenciales ni acceso a Canal.
+RUN python3 -m py_compile /app/canal_playwright.py /app/auth_browser.py /app/auto_login.py /app/browser_cache.py \
+    && python3 -m unittest discover -s /app/tests \
+    && test -z "$(find /ms-playwright -maxdepth 1 -name 'chromium_headless_shell-*' -print -quit)"
 
 COPY nginx.conf /etc/nginx/nginx.conf
 COPY vnc-ha.html /opt/novnc/vnc-ha.html

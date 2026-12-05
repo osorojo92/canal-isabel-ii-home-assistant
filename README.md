@@ -8,7 +8,7 @@ Add-on para Home Assistant que descarga automáticamente las telelecturas del Ca
 - Autenticación manual integrada mediante noVNC + Home Assistant Ingress.
 - El CAPTCHA, cuando aparece, se resuelve manualmente por el usuario.
 - Perfil de navegador persistente dentro del `addon_config`.
-- Ejecución automática en modo headless.
+- Ejecución automática con Chromium visible dentro de Xvfb, sin intervención habitual.
 - Selección automática de consumo horario.
 - CSV en `/share/canal_consumo_horario.csv`.
 - Estado en `/share/canal_estado.json`.
@@ -40,13 +40,17 @@ No es necesario copiar `JSESSIONID` ni `canal_state.json`.
 
 ## Funcionamiento automático
 
-En modo `auto` el add-on abre Telelecturas con Chromium headless, selecciona frecuencia horaria, descarga el CSV y espera el intervalo configurado.
+En modo `auto` el add-on abre Telelecturas con Chromium visible dentro de Xvfb, selecciona frecuencia horaria, descarga el CSV y espera el intervalo configurado.
 
 Si la sesión caduca y `auto_relogin` está activado, el add-on realiza un único intento automático de login usando las credenciales configuradas. Si funciona, renueva la sesión, continúa la descarga y publica `canal_isabel_ii_event` con `type: auth_recovered`.
 
 Si aparece CAPTCHA o el intento automático falla, no vuelve a insistir en las siguientes ejecuciones de esa misma incidencia. Publica `type: auth_required` una sola vez para que el usuario pueda reaccionar mediante una automatización propia. El CAPTCHA nunca se intenta resolver ni eludir automáticamente.
 
 Las credenciales se configuran en las opciones del add-on mediante `username`, `password` y `user_type`. La contraseña se muestra enmascarada en la interfaz.
+
+## Almacenamiento
+
+Solo se instala Chromium completo. La caché de disco se configura a 20 MiB y las carpetas regenerables conocidas se limpian tras el cierre correcto del navegador, preservando la sesión y el almacenamiento web. No se requiere ningún registro externo de imágenes.
 
 ## Seguridad
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.3.7] - 2026-12-05
+
+### Changed
+
+- Chromium visible únicamente: instalación con `--no-shell` y eliminación de Git de la imagen (no se utiliza en ejecución).
+- Caché de disco de Chromium configurada a 20 MiB en ambos modos.
+- Limpieza selectiva de directorios de caché después de confirmar el cierre del contexto. Se omite si el perfil está bloqueado o no se confirma el cierre; no se siguen enlaces simbólicos de las carpetas seleccionadas.
+- Se conservan cookies, almacenamiento web, perfiles, archivos de sesión, históricos y facturas. La limpieza de mantenimiento no altera el comportamiento de la prueba explícita de credenciales en modo login.
+- JSON compacto sin cambiar rutas ni estructura de datos.
+- Nginx conserva avisos y errores, y registra solo peticiones HTTP fallidas en el access log.
+- Documentación corregida: ambos modos usan Chromium visible en Xvfb; no se cambia la distribución ni se requiere un registro externo de imágenes.
+
+### Validation
+
+- Pruebas unitarias de limpieza selectiva, perfil bloqueado, enlaces simbólicos, cierre fallido y límite de caché.
+- Compilación sintáctica de los módulos Python, comprobación de ausencia de Headless Shell y prueba gráfica existente en la construcción local de la imagen.
+
+
 ## [1.3.6] - 2026-12-05
 
 ### Changed

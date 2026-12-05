@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
+from browser_cache import DISK_CACHE_ARG, close_and_clean
+
 from auto_login import (
     attempt_auto_relogin,
     load_auto_relogin_options,
@@ -149,7 +151,7 @@ def write_status(
             json.dumps(
                 data,
                 ensure_ascii=False,
-                indent=2,
+                separators=(",", ":"),
             ),
             encoding="utf-8",
         )
@@ -281,7 +283,7 @@ def save_session(
             json.dumps(
                 state,
                 ensure_ascii=False,
-                indent=2,
+                separators=(",", ":"),
             ),
             encoding="utf-8",
         )
@@ -302,7 +304,7 @@ def save_session(
             json.dumps(
                 session_storage,
                 ensure_ascii=False,
-                indent=2,
+                separators=(",", ":"),
             ),
             encoding="utf-8",
         )
@@ -797,6 +799,7 @@ def main() -> None:
                     "--no-sandbox",
                     "--disable-dev-shm-usage",
                     "--disable-gpu",
+                    DISK_CACHE_ARG,
                 ],
             )
         )
@@ -1077,17 +1080,8 @@ def main() -> None:
                     pass
 
 
-            try:
-
-                context.close()
-
-            except Exception:
-                pass
-
-
-            _LOGGER.info(
-                "Chromium cerrado."
-            )
+            if close_and_clean(context, PROFILE_DIR, _LOGGER):
+                _LOGGER.info("Chromium cerrado.")
 
 
 if __name__ == "__main__":
