@@ -1,0 +1,76 @@
+type: vertical-stack
+cards:
+- type: custom:mushroom-title-card
+  title: Comparativas
+- type: grid
+  columns: 2
+  square: false
+  cards:
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_variacion_respecto_media_7_dias
+    name: Vs media 7 días
+    icon: mdi:percent
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_variacion_respecto_media_30_dias
+    name: Vs media 30 días
+    icon: mdi:percent
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_maximo_diario_30_dias
+    name: Máximo 30 días
+    icon: mdi:arrow-up-bold
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_minimo_diario_30_dias
+    name: Mínimo 30 días
+    icon: mdi:arrow-down-bold
+    primary_info: state
+    secondary_info: name
+- type: custom:mushroom-template-card
+  primary: Consumo diario
+  secondary: Evolución de los últimos 30 días
+  icon: mdi:chart-timeline-variant
+  icon_color: blue
+  tap_action:
+    action: fire-dom-event
+    browser_mod:
+      service: browser_mod.popup
+      data:
+        title: 💧 Consumo diario · 30 días
+        adaptive: true
+        content:
+          type: custom:apexcharts-card
+          header:
+            show: true
+            title: Consumo diario
+            show_states: false
+          graph_span: 30d
+          span:
+            end: day
+          apex_config:
+            chart:
+              height: 280
+            plotOptions:
+              bar:
+                columnWidth: 65%
+            tooltip:
+              x:
+                format: dd/MM/yyyy
+          yaxis:
+          - min: 0
+            decimals: 0
+            apex_config:
+              title:
+                text: Litros
+          series:
+          - entity: sensor.ci2_historico_diario
+            name: Consumo
+            type: column
+            unit: L
+            data_generator: "const dias = entity.attributes.dias || {};\n\nreturn Object.entries(dias)\n  .sort(([fechaA],\
+              \ [fechaB]) => fechaA.localeCompare(fechaB))\n  .map(([fecha, litros]) => {\n    return [\n      new Date(`${fecha}T12:00:00`).getTime(),\n\
+              \      Number(litros)\n    ];\n  });\n"

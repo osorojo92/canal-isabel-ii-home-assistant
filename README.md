@@ -70,6 +70,12 @@ El perfil del navegador contiene una sesión autenticada. Se guarda en el direct
 
 Si se activa `auto_relogin`, las credenciales se almacenan en la configuración privada del add-on. El código no las escribe en logs, eventos ni ficheros de `/share`.
 
+## Entidades y dashboards de ejemplo
+
+En [examples/](examples/) se incluye un package YAML de entidades y un dashboard de agua completo, además de tarjetas individuales. Son recursos opcionales de instalación manual; el add-on no instala, actualiza ni sobrescribe estos archivos.
+
+Consulta las [instrucciones de instalación y dependencias](examples/README.md).
+
 ## Aviso
 
 Proyecto no oficial y no afiliado al Canal de Isabel II.

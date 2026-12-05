@@ -1,0 +1,80 @@
+type: vertical-stack
+cards:
+- type: custom:mushroom-title-card
+  title: Distribución del consumo
+  subtitle: Datos del {{ states('sensor.ci2_fecha_datos') }}
+- type: grid
+  columns: 2
+  square: false
+  cards:
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_consumo_nocturno
+    name: Amanecer
+    icon: mdi:weather-night
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_consumo_manana
+    name: Mañana
+    icon: mdi:weather-sunset-up
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_consumo_tarde
+    name: Tarde
+    icon: mdi:white-balance-sunny
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_consumo_noche
+    name: Anochece
+    icon: mdi:weather-sunset-down
+    primary_info: state
+    secondary_info: name
+- type: custom:mushroom-template-card
+  primary: Consumo por hora
+  secondary: Perfil del {{ states('sensor.ci2_fecha_datos') }}
+  icon: mdi:chart-bar
+  icon_color: blue
+  tap_action:
+    action: fire-dom-event
+    browser_mod:
+      service: browser_mod.popup
+      data:
+        title: 💧 Perfil horario del último día disponible
+        adaptive: true
+        content:
+          type: custom:apexcharts-card
+          header:
+            show: true
+            title: Perfil horario del último día disponible
+            show_states: false
+          graph_span: 25h
+          span:
+            start: day
+          apex_config:
+            chart:
+              height: 280
+            xaxis:
+              type: datetime
+              labels:
+                format: HH:mm
+                datetimeUTC: false
+            yaxis:
+              decimalsInFloat: 0
+              title:
+                text: Litros
+            tooltip:
+              x:
+                format: HH:mm
+          series:
+          - entity: sensor.ci2_datos
+            name: Consumo
+            type: column
+            unit: L
+            data_generator: "const datos = entity.attributes.consumo_por_hora || {};\nif (!entity.attributes.fecha) return\
+              \ [];\n\n// Eje de horas para representar el perfil disponible.\nconst base = new Date();\nbase.setHours(0,\
+              \ 0, 0, 0);\n\nreturn Object.entries(datos)\n  .filter(([hora, consumo]) =>\n    Number.isInteger(Number(hora))\
+              \ &&\n    Number(hora) >= 0 &&\n    Number(hora) <= 24 &&\n    consumo !== null &&\n    Number.isFinite(Number(consumo))\n\
+              \  )\n  .sort((a, b) => Number(a[0]) - Number(b[0]))\n  .map(([hora, consumo]) => {\n    const t = new Date(base);\n\
+              \    t.setHours(Number(hora), 0, 0, 0);\n    return [t.getTime(), Number(consumo)];\n  });\n"

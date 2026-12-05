@@ -1,0 +1,38 @@
+type: vertical-stack
+cards:
+- type: custom:mushroom-title-card
+  title: Última factura
+- type: horizontal-stack
+  cards:
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_consumo_ultima_factura
+    name: Consumo
+    icon: mdi:water
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_coste_efectivo_m3_ultima_factura
+    name: Coste efectivo
+    icon: mdi:cash
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_estado_ultima_factura
+    name: Estado
+    icon: mdi:receipt-text-check
+    primary_info: state
+    secondary_info: name
+- type: entities
+  title: Información
+  show_header_toggle: false
+  entities:
+  - entity: sensor.ci2_fecha_ultima_factura
+    name: Fecha última factura
+  - entity: sensor.ci2_numero_facturas_12_meses
+    name: Facturas últimos 12 meses
+  - entity: sensor.ci2_ultima_actualizacion_facturas
+    name: Última consulta correcta
+  - entity: binary_sensor.ci2_facturas_correctas
+    name: Últimos datos válidos
+  - entity: sensor.ci2_vigencia_facturacion
+    name: Vigencia de facturación

@@ -1,0 +1,622 @@
+views:
+- type: masonry
+  path: agua
+  title: Agua
+  icon: mdi:water
+  cards:
+  - type: vertical-stack
+    cards:
+    - type: custom:mushroom-title-card
+      title: Consumo de agua
+    - type: custom:mushroom-template-card
+      entity: sensor.ci2_vigencia_telelecturas
+      primary: "{% set v = states('sensor.ci2_vigencia_telelecturas') %} {% if v == 'actualizados' %}\n  Telelecturas actualizadas\n\
+        {% elif v == 'desactualizados' %}\n  Telelecturas desactualizadas\n{% else %}\n  Telelecturas: sin datos válidos\n\
+        {% endif %}"
+      secondary: '{% set fecha = state_attr(''sensor.ci2_datos'', ''fecha'') %}
+
+        {% set ts = as_timestamp(state_attr(''sensor.ci2_datos'', ''ultima_actualizacion''), none) %}
+
+        {% set intento = as_timestamp(state_attr(''sensor.ci2_estado_ejecucion'', ''ultima_ejecucion''), none) %}
+
+        {% set detalle = state_attr(''sensor.ci2_estado_ejecucion'', ''telelecturas'') %}
+
+        {% set r = detalle.get(''resultado'', ''sin_datos'') if detalle is mapping else ''sin_datos'' %}
+
+        Últimos datos: {{ fecha if fecha else ''Sin datos'' }}
+
+        Última descarga correcta: {{ ts | timestamp_custom(''%d/%m/%Y %H:%M'', true) if ts is not none else ''Sin datos''
+        }}
+
+        Última ejecución: {{ intento | timestamp_custom(''%d/%m/%Y %H:%M'', true) if intento is not none else ''Sin datos''
+        }}
+
+        Resultado: {{ {''actualizado'':''Actualizado'',''omitido'':''Omitido'',''error'':''Error de descarga'',''no_ejecutado'':''No
+        ejecutado'',''sin_datos'':''Sin información''}.get(r, r) }}'
+      icon: "{% if is_state('sensor.ci2_vigencia_telelecturas', 'actualizados') %}\n  mdi:check-circle-outline\n{% elif is_state('sensor.ci2_vigencia_telelecturas',\
+        \ 'desactualizados') %}\n  mdi:alert-circle-outline\n{% else %}\n  mdi:help-circle-outline\n{% endif %}"
+      icon_color: "{% set detalle = state_attr('sensor.ci2_estado_ejecucion', 'telelecturas') %} {% if is_state('sensor.ci2_vigencia_telelecturas',\
+        \ 'actualizados') and not (detalle is mapping and detalle.get('resultado') == 'error') %}\n  green\n{% elif is_state('sensor.ci2_vigencia_telelecturas',\
+        \ 'desactualizados') or (detalle is mapping and detalle.get('resultado') == 'error') %}\n  orange\n{% else %}\n  grey\n\
+        {% endif %}"
+      multiline_secondary: true
+      tap_action:
+        action: more-info
+    - type: custom:mushroom-template-card
+      primary: Actualizar sensores
+      secondary: Releer los archivos de Canal Isabel II
+      icon: mdi:refresh
+      icon_color: blue
+      tap_action:
+        action: perform-action
+        perform_action: homeassistant.update_entity
+        target:
+          entity_id:
+          - sensor.ci2_datos
+          - sensor.ci2_historico_diario
+          - sensor.ci2_facturas
+          - sensor.ci2_estado_ejecucion
+    - type: horizontal-stack
+      cards:
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_consumo_ayer
+        name: Último día disponible
+        icon: mdi:water
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_media_diaria_7_dias
+        name: Media 7 días
+        icon: mdi:chart-line
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_media_diaria_30_dias
+        name: Media 30 días
+        icon: mdi:chart-areaspline
+        primary_info: state
+        secondary_info: name
+  - type: vertical-stack
+    cards:
+    - type: custom:mushroom-title-card
+      title: Distribución del consumo
+    - type: grid
+      columns: 2
+      square: false
+      cards:
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_consumo_nocturno
+        name: Amanecer
+        icon: mdi:weather-night
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_consumo_manana
+        name: Mañana
+        icon: mdi:weather-sunset-up
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_consumo_tarde
+        name: Tarde
+        icon: mdi:white-balance-sunny
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_consumo_noche
+        name: Anochece
+        icon: mdi:weather-sunset-down
+        primary_info: state
+        secondary_info: name
+    - type: custom:mushroom-template-card
+      primary: Consumo por hora
+      secondary: Distribución en 24 horas
+      icon: mdi:chart-bar
+      icon_color: blue
+      tap_action:
+        action: fire-dom-event
+        browser_mod:
+          service: browser_mod.popup
+          data:
+            title: 💧 Consumo por hora
+            adaptive: true
+            content:
+              type: custom:apexcharts-card
+              header:
+                show: true
+                title: Consumo por hora
+                show_states: false
+              graph_span: 1d
+              span:
+                start: day
+                offset: -1d
+              apex_config:
+                chart:
+                  height: 280
+                xaxis:
+                  type: datetime
+                yaxis:
+                  decimalsInFloat: 0
+                  title:
+                    text: Litros
+                tooltip:
+                  x:
+                    format: HH:mm
+              series:
+              - entity: sensor.ci2_datos
+                name: Consumo
+                type: column
+                data_generator: "const datos = entity.attributes.consumo_por_hora || {};\nconst fecha = entity.attributes.fecha;\n\
+                  \nif (!fecha) {\n  return [];\n}\n\nreturn Object.entries(datos)\n  .sort((a, b) => Number(a[0]) - Number(b[0]))\n\
+                  \  .map(([hora, consumo]) => {\n    const h = Number(hora);\n    const timestamp = new Date(\n      `${fecha}T${String(h).padStart(2,\
+                  \ '0')}:00:00`\n    ).getTime();\n\n    return [\n      timestamp,\n      Number(consumo)\n    ];\n  });\n"
+  - type: vertical-stack
+    cards:
+    - type: custom:mushroom-title-card
+      title: Distribución del consumo
+      subtitle: Datos del {{ states('sensor.ci2_fecha_datos') }}
+    - type: grid
+      columns: 2
+      square: false
+      cards:
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_consumo_nocturno
+        name: Amanecer
+        icon: mdi:weather-night
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_consumo_manana
+        name: Mañana
+        icon: mdi:weather-sunset-up
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_consumo_tarde
+        name: Tarde
+        icon: mdi:white-balance-sunny
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_consumo_noche
+        name: Anochece
+        icon: mdi:weather-sunset-down
+        primary_info: state
+        secondary_info: name
+    - type: custom:mushroom-template-card
+      primary: Consumo por hora
+      secondary: Perfil del {{ states('sensor.ci2_fecha_datos') }}
+      icon: mdi:chart-bar
+      icon_color: blue
+      tap_action:
+        action: fire-dom-event
+        browser_mod:
+          service: browser_mod.popup
+          data:
+            title: 💧 Perfil horario del último día disponible
+            adaptive: true
+            content:
+              type: custom:apexcharts-card
+              header:
+                show: true
+                title: Perfil horario del último día disponible
+                show_states: false
+              graph_span: 25h
+              span:
+                start: day
+              apex_config:
+                chart:
+                  height: 280
+                xaxis:
+                  type: datetime
+                  labels:
+                    format: HH:mm
+                    datetimeUTC: false
+                yaxis:
+                  decimalsInFloat: 0
+                  title:
+                    text: Litros
+                tooltip:
+                  x:
+                    format: HH:mm
+              series:
+              - entity: sensor.ci2_datos
+                name: Consumo
+                type: column
+                unit: L
+                data_generator: "const datos = entity.attributes.consumo_por_hora || {};\nif (!entity.attributes.fecha) return\
+                  \ [];\n\n// Eje de horas para representar el perfil disponible.\nconst base = new Date();\nbase.setHours(0,\
+                  \ 0, 0, 0);\n\nreturn Object.entries(datos)\n  .filter(([hora, consumo]) =>\n    Number.isInteger(Number(hora))\
+                  \ &&\n    Number(hora) >= 0 &&\n    Number(hora) <= 24 &&\n    consumo !== null &&\n    Number.isFinite(Number(consumo))\n\
+                  \  )\n  .sort((a, b) => Number(a[0]) - Number(b[0]))\n  .map(([hora, consumo]) => {\n    const t = new Date(base);\n\
+                  \    t.setHours(Number(hora), 0, 0, 0);\n    return [t.getTime(), Number(consumo)];\n  });\n"
+  - type: vertical-stack
+    cards:
+    - type: custom:mushroom-title-card
+      title: Análisis
+      subtitle: Datos del {{ states('sensor.ci2_fecha_datos') }}
+    - type: grid
+      columns: 2
+      square: false
+      cards:
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_consumo_maximo_horario
+        name: Máximo horario
+        icon: mdi:chart-line-variant
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_hora_maximo_consumo
+        name: Hora de máximo
+        icon: mdi:clock-outline
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_consumo_medio_horario
+        name: Media horaria
+        icon: mdi:water-percent
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_horas_con_consumo
+        name: Horas con consumo
+        icon: mdi:clock-check-outline
+        primary_info: state
+        secondary_info: name
+  - type: vertical-stack
+    cards:
+    - type: custom:mushroom-title-card
+      title: Comparativas
+      subtitle: Respecto al último día disponible
+    - type: grid
+      columns: 2
+      square: false
+      cards:
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_variacion_respecto_media_7_dias
+        name: Vs media 7 días
+        icon: mdi:percent
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_variacion_respecto_media_30_dias
+        name: Vs media 30 días
+        icon: mdi:percent
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_maximo_diario_30_dias
+        name: Máximo 30 días
+        icon: mdi:arrow-up-bold
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_minimo_diario_30_dias
+        name: Mínimo 30 días
+        icon: mdi:arrow-down-bold
+        primary_info: state
+        secondary_info: name
+    - type: custom:mushroom-template-card
+      primary: Consumo diario
+      secondary: Últimos 30 días naturales
+      icon: mdi:chart-timeline-variant
+      icon_color: blue
+      tap_action:
+        action: fire-dom-event
+        browser_mod:
+          service: browser_mod.popup
+          data:
+            title: 💧 Consumo diario · 30 días
+            adaptive: true
+            content:
+              type: custom:apexcharts-card
+              header:
+                show: true
+                title: Consumo diario · últimos 30 días naturales
+                show_states: false
+              graph_span: 30d
+              span:
+                end: day
+              apex_config:
+                chart:
+                  height: 280
+                plotOptions:
+                  bar:
+                    columnWidth: 65%
+                tooltip:
+                  x:
+                    format: dd/MM/yyyy
+              yaxis:
+              - min: 0
+                decimals: 0
+                apex_config:
+                  title:
+                    text: Litros
+              series:
+              - entity: sensor.ci2_historico_diario
+                name: Consumo
+                type: column
+                unit: L
+                data_generator: "const dias = entity.attributes.dias || {};\n\nreturn Object.entries(dias)\n  .filter(([fecha,\
+                  \ litros]) =>\n    litros !== null &&\n    Number.isFinite(Number(litros))\n  )\n  .sort(([a], [b]) => a.localeCompare(b))\n\
+                  \  .map(([fecha, litros]) => [\n    new Date(`${fecha}T12:00:00`).getTime(),\n    Number(litros)\n  ]);\n"
+  - type: vertical-stack
+    cards:
+    - type: custom:mushroom-title-card
+      title: Comparativas
+    - type: grid
+      columns: 2
+      square: false
+      cards:
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_variacion_respecto_media_7_dias
+        name: Vs media 7 días
+        icon: mdi:percent
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_variacion_respecto_media_30_dias
+        name: Vs media 30 días
+        icon: mdi:percent
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_maximo_diario_30_dias
+        name: Máximo 30 días
+        icon: mdi:arrow-up-bold
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_minimo_diario_30_dias
+        name: Mínimo 30 días
+        icon: mdi:arrow-down-bold
+        primary_info: state
+        secondary_info: name
+    - type: custom:mushroom-template-card
+      primary: Consumo diario
+      secondary: Evolución de los últimos 30 días
+      icon: mdi:chart-timeline-variant
+      icon_color: blue
+      tap_action:
+        action: fire-dom-event
+        browser_mod:
+          service: browser_mod.popup
+          data:
+            title: 💧 Consumo diario · 30 días
+            adaptive: true
+            content:
+              type: custom:apexcharts-card
+              header:
+                show: true
+                title: Consumo diario
+                show_states: false
+              graph_span: 30d
+              span:
+                end: day
+              apex_config:
+                chart:
+                  height: 280
+                plotOptions:
+                  bar:
+                    columnWidth: 65%
+                tooltip:
+                  x:
+                    format: dd/MM/yyyy
+              yaxis:
+              - min: 0
+                decimals: 0
+                apex_config:
+                  title:
+                    text: Litros
+              series:
+              - entity: sensor.ci2_historico_diario
+                name: Consumo
+                type: column
+                unit: L
+                data_generator: "const dias = entity.attributes.dias || {};\n\nreturn Object.entries(dias)\n  .sort(([fechaA],\
+                  \ [fechaB]) => fechaA.localeCompare(fechaB))\n  .map(([fecha, litros]) => {\n    return [\n      new Date(`${fecha}T12:00:00`).getTime(),\n\
+                  \      Number(litros)\n    ];\n  });\n"
+  - type: entities
+    title: Estado de los datos
+    show_header_toggle: false
+    entities:
+    - entity: sensor.ci2_estado_ejecucion
+      name: Resultado del último intento
+    - entity: sensor.ci2_vigencia_telelecturas
+      name: Vigencia de telelecturas
+    - entity: binary_sensor.ci2_datos_correctos
+      name: Últimos datos válidos
+    - entity: binary_sensor.ci2_datos_horarios_completos
+      name: Último día completo
+    - entity: binary_sensor.ci2_consumo_nocturno_detectado
+      name: Consumo nocturno del último día
+    - entity: sensor.ci2_horas_recibidas
+      name: Horas recibidas
+    - entity: sensor.ci2_ultima_actualizacion
+      name: Última descarga correcta
+  - type: vertical-stack
+    cards:
+    - type: custom:mushroom-title-card
+      title: Facturación de agua
+    - type: custom:mushroom-template-card
+      entity: sensor.ci2_vigencia_facturacion
+      primary: "{% set v = states('sensor.ci2_vigencia_facturacion') %} {% if v == 'actualizados' %}\n  Facturación actualizada\n\
+        {% elif v == 'desactualizados' %}\n  Facturación desactualizada\n{% else %}\n  Facturación: sin datos válidos\n{%\
+        \ endif %}"
+      secondary: '{% set fecha = state_attr(''sensor.ci2_facturas'', ''fecha_ultima_factura'') %}
+
+        {% set ts = as_timestamp(state_attr(''sensor.ci2_facturas'', ''ultima_actualizacion''), none) %}
+
+        {% set intento = as_timestamp(state_attr(''sensor.ci2_estado_ejecucion'', ''ultima_ejecucion''), none) %}
+
+        {% set detalle = state_attr(''sensor.ci2_estado_ejecucion'', ''facturas'') %}
+
+        {% set r = detalle.get(''resultado'', ''sin_datos'') if detalle is mapping else ''sin_datos'' %}
+
+        Última factura: {{ fecha if fecha else ''Sin datos'' }}
+
+        Última descarga correcta: {{ ts | timestamp_custom(''%d/%m/%Y %H:%M'', true) if ts is not none else ''Sin datos''
+        }}
+
+        Última ejecución: {{ intento | timestamp_custom(''%d/%m/%Y %H:%M'', true) if intento is not none else ''Sin datos''
+        }}
+
+        Resultado: {{ {''actualizado'':''Actualizado'',''omitido'':''Ya consultado hoy'',''error'':''Error de descarga'',''no_ejecutado'':''No
+        ejecutado'',''sin_datos'':''Sin información''}.get(r, r) }}'
+      icon: "{% if is_state('sensor.ci2_vigencia_facturacion', 'actualizados') %}\n  mdi:check-circle-outline\n{% elif is_state('sensor.ci2_vigencia_facturacion',\
+        \ 'desactualizados') %}\n  mdi:alert-circle-outline\n{% else %}\n  mdi:help-circle-outline\n{% endif %}"
+      icon_color: "{% set detalle = state_attr('sensor.ci2_estado_ejecucion', 'facturas') %} {% if is_state('sensor.ci2_vigencia_facturacion',\
+        \ 'actualizados') and not (detalle is mapping and detalle.get('resultado') == 'error') %}\n  green\n{% elif is_state('sensor.ci2_vigencia_facturacion',\
+        \ 'desactualizados') or (detalle is mapping and detalle.get('resultado') == 'error') %}\n  orange\n{% else %}\n  grey\n\
+        {% endif %}"
+      multiline_secondary: true
+      tap_action:
+        action: more-info
+    - type: horizontal-stack
+      cards:
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_ultima_factura
+        name: Última factura
+        icon: mdi:receipt-text
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_media_facturas_12_meses
+        name: Media 12 meses
+        icon: mdi:chart-line
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_total_facturado_12_meses
+        name: Total 12 meses
+        icon: mdi:cash-multiple
+        primary_info: state
+        secondary_info: name
+    - type: custom:mushroom-template-card
+      primary: Facturación vs. consumo
+      secondary: Histórico de los últimos 3 años
+      icon: mdi:chart-line
+      icon_color: blue
+      tap_action:
+        action: fire-dom-event
+        browser_mod:
+          service: browser_mod.popup
+          data:
+            title: 🚰 Facturación vs. consumo
+            adaptive: true
+            content:
+              type: custom:apexcharts-card
+              header:
+                show: true
+                title: Facturación vs consumo
+                show_states: false
+              graph_span: 3y
+              apex_config:
+                chart:
+                  height: 340
+                xaxis:
+                  type: datetime
+                tooltip:
+                  shared: false
+                  intersect: false
+                  fixed:
+                    enabled: true
+                    position: topLeft
+                    offsetX: 55
+                    offsetY: 45
+                  custom: "EVAL:function({series, seriesIndex, dataPointIndex, w}) {\n  if (\n    dataPointIndex === undefined\
+                    \ ||\n    dataPointIndex < 0\n  ) return '';\n\n  const timestamp =\n    w.globals.seriesX[seriesIndex][dataPointIndex];\n\
+                    \n  const importe = series[0][dataPointIndex];\n  const consumo = series[1][dataPointIndex];\n\n  if (\n\
+                    \    timestamp === undefined ||\n    importe === undefined ||\n    consumo === undefined\n  ) return '';\n\
+                    \n  const fecha = new Date(timestamp)\n    .toLocaleDateString('es-ES', {\n      day: '2-digit',\n   \
+                    \   month: '2-digit',\n      year: 'numeric'\n    });\n\n  const euros = Number(importe)\n    .toLocaleString('es-ES',\
+                    \ {\n      minimumFractionDigits: 2,\n      maximumFractionDigits: 2\n    });\n\n  const agua = Number(consumo)\n\
+                    \    .toLocaleString('es-ES', {\n      maximumFractionDigits: 2\n    });\n\n  const coste = Number(consumo)\
+                    \ > 0\n    ? (Number(importe) / Number(consumo))\n      .toLocaleString('es-ES', {\n        minimumFractionDigits:\
+                    \ 2,\n        maximumFractionDigits: 2\n      }) + ' €/m³'\n    : '—';\n\n  return `\n    <div style=\"\
+                    \n      padding:10px 14px;\n      min-width:190px;\n      color:var(--primary-text-color);\n      background:var(--card-background-color);\n\
+                    \    \">\n      <div style=\"\n        font-size:13px;\n        font-weight:600;\n        padding-bottom:7px;\n\
+                    \        margin-bottom:6px;\n        border-bottom:1px solid var(--divider-color);\n      \">\n      \
+                    \  ${fecha}\n      </div>\n\n      <div style=\"white-space:nowrap;line-height:22px\">\n        <span\
+                    \ style=\"color:#ff9800\">●</span>\n        Factura:\n        <b style=\"float:right;margin-left:20px\"\
+                    >\n          ${euros} €\n        </b>\n      </div>\n\n      <div style=\"white-space:nowrap;line-height:22px\"\
+                    >\n        <span style=\"color:#29b6f6\">●</span>\n        Consumo:\n        <b style=\"float:right;margin-left:20px\"\
+                    >\n          ${agua} m³\n        </b>\n      </div>\n\n      <div style=\"white-space:nowrap;line-height:22px\"\
+                    >\n        <span style=\"color:#9e9e9e\">●</span>\n        Coste:\n        <b style=\"float:right;margin-left:20px\"\
+                    >\n          ${coste}\n        </b>\n      </div>\n    </div>`;\n}\n"
+                stroke:
+                  width:
+                  - 0
+                  - 3
+                markers:
+                  size:
+                  - 0
+                  - 4
+              yaxis:
+              - id: importe
+                decimals: 0
+                apex_config:
+                  title:
+                    text: Euros (€)
+              - id: consumo
+                opposite: true
+                min: 0
+                decimals: 0
+                apex_config:
+                  title:
+                    text: Consumo (m³)
+              series:
+              - entity: sensor.ci2_facturas
+                name: Importe
+                type: column
+                yaxis_id: importe
+                unit: €
+                data_generator: "const facturas = entity.attributes.facturas || [];\n\nreturn facturas\n  .filter(f =>\n \
+                  \   f.fecha &&\n    f.importe_eur !== null &&\n    f.consumo_m3 !== null\n  )\n  .map(f => [\n    new Date(`${f.fecha}T12:00:00`).getTime(),\n\
+                  \    Number(f.importe_eur)\n  ])\n  .sort((a,b) => a[0]-b[0]);\n"
+              - entity: sensor.ci2_facturas
+                name: Consumo
+                type: line
+                yaxis_id: consumo
+                unit: m³
+                data_generator: "const facturas = entity.attributes.facturas || [];\n\nreturn facturas\n  .filter(f =>\n \
+                  \   f.fecha &&\n    f.importe_eur !== null &&\n    f.consumo_m3 !== null\n  )\n  .map(f => [\n    new Date(`${f.fecha}T12:00:00`).getTime(),\n\
+                  \    Number(f.consumo_m3)\n  ])\n  .sort((a,b) => a[0]-b[0]);\n"
+  - type: vertical-stack
+    cards:
+    - type: custom:mushroom-title-card
+      title: Última factura
+    - type: horizontal-stack
+      cards:
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_consumo_ultima_factura
+        name: Consumo
+        icon: mdi:water
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_coste_efectivo_m3_ultima_factura
+        name: Coste efectivo
+        icon: mdi:cash
+        primary_info: state
+        secondary_info: name
+      - type: custom:mushroom-entity-card
+        entity: sensor.ci2_estado_ultima_factura
+        name: Estado
+        icon: mdi:receipt-text-check
+        primary_info: state
+        secondary_info: name
+    - type: entities
+      title: Información
+      show_header_toggle: false
+      entities:
+      - entity: sensor.ci2_fecha_ultima_factura
+        name: Fecha última factura
+      - entity: sensor.ci2_numero_facturas_12_meses
+        name: Facturas últimos 12 meses
+      - entity: sensor.ci2_ultima_actualizacion_facturas
+        name: Última consulta correcta
+      - entity: binary_sensor.ci2_facturas_correctas
+        name: Últimos datos válidos
+      - entity: sensor.ci2_vigencia_facturacion
+        name: Vigencia de facturación

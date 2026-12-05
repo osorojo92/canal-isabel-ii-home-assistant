@@ -1,0 +1,72 @@
+type: vertical-stack
+cards:
+- type: custom:mushroom-title-card
+  title: Consumo de agua
+- type: custom:mushroom-template-card
+  entity: sensor.ci2_vigencia_telelecturas
+  primary: "{% set v = states('sensor.ci2_vigencia_telelecturas') %} {% if v == 'actualizados' %}\n  Telelecturas actualizadas\n\
+    {% elif v == 'desactualizados' %}\n  Telelecturas desactualizadas\n{% else %}\n  Telelecturas: sin datos válidos\n\
+    {% endif %}"
+  secondary: '{% set fecha = state_attr(''sensor.ci2_datos'', ''fecha'') %}
+
+    {% set ts = as_timestamp(state_attr(''sensor.ci2_datos'', ''ultima_actualizacion''), none) %}
+
+    {% set intento = as_timestamp(state_attr(''sensor.ci2_estado_ejecucion'', ''ultima_ejecucion''), none) %}
+
+    {% set detalle = state_attr(''sensor.ci2_estado_ejecucion'', ''telelecturas'') %}
+
+    {% set r = detalle.get(''resultado'', ''sin_datos'') if detalle is mapping else ''sin_datos'' %}
+
+    Últimos datos: {{ fecha if fecha else ''Sin datos'' }}
+
+    Última descarga correcta: {{ ts | timestamp_custom(''%d/%m/%Y %H:%M'', true) if ts is not none else ''Sin datos''
+    }}
+
+    Última ejecución: {{ intento | timestamp_custom(''%d/%m/%Y %H:%M'', true) if intento is not none else ''Sin datos''
+    }}
+
+    Resultado: {{ {''actualizado'':''Actualizado'',''omitido'':''Omitido'',''error'':''Error de descarga'',''no_ejecutado'':''No
+    ejecutado'',''sin_datos'':''Sin información''}.get(r, r) }}'
+  icon: "{% if is_state('sensor.ci2_vigencia_telelecturas', 'actualizados') %}\n  mdi:check-circle-outline\n{% elif is_state('sensor.ci2_vigencia_telelecturas',\
+    \ 'desactualizados') %}\n  mdi:alert-circle-outline\n{% else %}\n  mdi:help-circle-outline\n{% endif %}"
+  icon_color: "{% set detalle = state_attr('sensor.ci2_estado_ejecucion', 'telelecturas') %} {% if is_state('sensor.ci2_vigencia_telelecturas',\
+    \ 'actualizados') and not (detalle is mapping and detalle.get('resultado') == 'error') %}\n  green\n{% elif is_state('sensor.ci2_vigencia_telelecturas',\
+    \ 'desactualizados') or (detalle is mapping and detalle.get('resultado') == 'error') %}\n  orange\n{% else %}\n  grey\n\
+    {% endif %}"
+  multiline_secondary: true
+  tap_action:
+    action: more-info
+- type: custom:mushroom-template-card
+  primary: Actualizar sensores
+  secondary: Releer los archivos de Canal Isabel II
+  icon: mdi:refresh
+  icon_color: blue
+  tap_action:
+    action: perform-action
+    perform_action: homeassistant.update_entity
+    target:
+      entity_id:
+      - sensor.ci2_datos
+      - sensor.ci2_historico_diario
+      - sensor.ci2_facturas
+      - sensor.ci2_estado_ejecucion
+- type: horizontal-stack
+  cards:
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_consumo_ayer
+    name: Último día disponible
+    icon: mdi:water
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_media_diaria_7_dias
+    name: Media 7 días
+    icon: mdi:chart-line
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_media_diaria_30_dias
+    name: Media 30 días
+    icon: mdi:chart-areaspline
+    primary_info: state
+    secondary_info: name

@@ -1,0 +1,18 @@
+type: entities
+title: Estado de los datos
+show_header_toggle: false
+entities:
+- entity: sensor.ci2_estado_ejecucion
+  name: Resultado del último intento
+- entity: sensor.ci2_vigencia_telelecturas
+  name: Vigencia de telelecturas
+- entity: binary_sensor.ci2_datos_correctos
+  name: Últimos datos válidos
+- entity: binary_sensor.ci2_datos_horarios_completos
+  name: Último día completo
+- entity: binary_sensor.ci2_consumo_nocturno_detectado
+  name: Consumo nocturno del último día
+- entity: sensor.ci2_horas_recibidas
+  name: Horas recibidas
+- entity: sensor.ci2_ultima_actualizacion
+  name: Última descarga correcta

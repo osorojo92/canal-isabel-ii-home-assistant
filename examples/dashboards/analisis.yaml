@@ -1,0 +1,33 @@
+type: vertical-stack
+cards:
+- type: custom:mushroom-title-card
+  title: Análisis
+  subtitle: Datos del {{ states('sensor.ci2_fecha_datos') }}
+- type: grid
+  columns: 2
+  square: false
+  cards:
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_consumo_maximo_horario
+    name: Máximo horario
+    icon: mdi:chart-line-variant
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_hora_maximo_consumo
+    name: Hora de máximo
+    icon: mdi:clock-outline
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_consumo_medio_horario
+    name: Media horaria
+    icon: mdi:water-percent
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_horas_con_consumo
+    name: Horas con consumo
+    icon: mdi:clock-check-outline
+    primary_info: state
+    secondary_info: name

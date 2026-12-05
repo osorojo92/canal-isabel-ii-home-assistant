@@ -1,0 +1,962 @@
+# ============================================================
+# CANAL DE ISABEL II - CONSUMO DE AGUA
+# ============================================================
+#
+# Datos generados por el add-on Canal Isabel II Playwright.
+#
+# Ficheros utilizados:
+#
+# /share/canal_isabel_ii/canal_resumen.json
+# /share/canal_isabel_ii/canal_historico_diario.json
+# /share/canal_isabel_ii/canal_facturas.json
+#
+# Prefijo de entidades: ci2_
+#
+# ============================================================
+
+# ============================================================
+# SENSORES BASE
+# ============================================================
+
+command_line:
+
+  # ----------------------------------------------------------
+  # RESUMEN DE CONSUMO
+  # ----------------------------------------------------------
+
+  - sensor:
+      name: "CI2 Datos"
+      unique_id: ci2_datos
+
+      command: "cat /share/canal_isabel_ii/canal_resumen.json 2>/dev/null || cat /share/canal_resumen.json"
+
+      value_template: >
+        {{ value_json.estado | default('unknown') }}
+
+      json_attributes:
+        - fecha
+        - ultima_actualizacion
+
+        - consumo_total_l
+        - media_horaria_l
+
+        - maximo_horario_l
+        - hora_maximo
+
+        - horas_con_consumo
+        - horas_recibidas
+
+        - consumo_nocturno_l
+        - consumo_manana_l
+        - consumo_tarde_l
+        - consumo_noche_l
+
+        - media_7d_l
+        - media_30d_l
+
+        - maximo_30d_l
+        - minimo_30d_l
+
+        - variacion_7d_pct
+        - variacion_30d_pct
+
+        - consumo_por_hora
+
+      scan_interval: 86400
+
+
+  # ----------------------------------------------------------
+  # HISTÓRICO DIARIO
+  # ----------------------------------------------------------
+
+  - sensor:
+      name: "CI2 Histórico diario"
+      unique_id: ci2_historico_diario
+
+      command: "cat /share/canal_isabel_ii/canal_historico_diario.json 2>/dev/null || cat /share/canal_historico_diario.json"
+
+      value_template: >
+        {{ value_json.dias | count }}
+
+      unit_of_measurement: "d"
+
+      json_attributes:
+        - ultima_actualizacion
+        - dias
+
+      scan_interval: 86400
+
+
+  # ----------------------------------------------------------
+  # FACTURACIÓN
+  # ----------------------------------------------------------
+
+  - sensor:
+      name: "CI2 Facturas"
+      unique_id: ci2_facturas
+
+      command: "cat /share/canal_isabel_ii/canal_facturas.json 2>/dev/null || cat /share/canal_facturas.json"
+
+      value_template: >
+        {{ value_json.estado | default('unknown') }}
+
+      json_attributes:
+        - ultima_actualizacion
+
+        - fecha_ultima_factura
+        - importe_ultima_factura_eur
+        - consumo_ultima_factura_m3
+        - coste_efectivo_m3_ultima_factura_eur
+
+        - numero_ultima_factura
+        - estado_ultima_factura
+
+        - periodo_desde_ultima_factura
+        - periodo_hasta_ultima_factura
+
+        - total_facturado_12m_eur
+        - media_facturas_12m_eur
+
+        - numero_facturas_12m
+        - numero_facturas_total
+
+        - facturas
+
+      scan_interval: 86400
+
+
+  # Estado del último intento: independiente de los datos conservados.
+  - sensor:
+      name: "CI2 Estado ejecucion"
+      unique_id: ci2_estado_ejecucion
+      command: >-
+        cat /share/canal_isabel_ii/canal_estado.json 2>/dev/null ||
+        cat /share/canal_estado.json 2>/dev/null ||
+        printf '%s' '{"estado":"sin_datos"}'
+      value_template: "{{ value_json.estado | default('sin_datos') }}"
+      json_attributes:
+        - ultima_ejecucion
+        - mensaje
+        - codigo
+        - modo
+        - telelecturas
+        - facturas
+      scan_interval: 86400
+
+
+# ============================================================
+# SENSORES DERIVADOS
+# ============================================================
+
+template:
+
+  - sensor:
+
+      # Vigencia calculada con la fecha actual, no solo al descargar.
+      # Los sensores existentes de datos correctos mantienen su significado.
+      - name: "CI2 Vigencia telelecturas"
+        unique_id: ci2_vigencia_telelecturas
+        icon: mdi:calendar-clock
+        state: >-
+          {% set fecha = as_datetime(state_attr('sensor.ci2_datos', 'fecha'), none) %}
+          {% if not is_state('sensor.ci2_datos', 'ok') or fecha is none
+                or state_attr('sensor.ci2_datos', 'horas_recibidas') | int(0) < 23
+                or fecha.date() > now().date() %}
+            sin_datos
+          {% elif (now().date() - fecha.date()).days > 1 %}
+            desactualizados
+          {% else %}
+            actualizados
+          {% endif %}
+
+      - name: "CI2 Vigencia facturacion"
+        unique_id: ci2_vigencia_facturacion
+        icon: mdi:receipt-text-clock
+        state: >-
+          {% set ts = as_timestamp(state_attr('sensor.ci2_facturas', 'ultima_actualizacion'), none) %}
+          {% if not is_state('sensor.ci2_facturas', 'ok') or ts is none or ts > as_timestamp(now()) %}
+            sin_datos
+          {% elif (ts | timestamp_custom('%Y-%m-%d', true)) != now().strftime('%Y-%m-%d') %}
+            desactualizados
+          {% else %}
+            actualizados
+          {% endif %}
+
+      # ------------------------------------------------------
+      # FACTURACIÓN
+      # ------------------------------------------------------
+
+      - name: "CI2 Última factura"
+        unique_id: ci2_ultima_factura
+        icon: mdi:receipt-text
+        device_class: monetary
+        unit_of_measurement: "€"
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_facturas',
+               'importe_ultima_factura_eur'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      - name: "CI2 Fecha última factura"
+        unique_id: ci2_fecha_ultima_factura
+        icon: mdi:calendar
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_facturas',
+               'fecha_ultima_factura'
+             )
+             | default('unknown', true) }}
+
+
+      - name: "CI2 Consumo última factura"
+        unique_id: ci2_consumo_ultima_factura
+        icon: mdi:water
+        unit_of_measurement: "m³"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_facturas',
+               'consumo_ultima_factura_m3'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      - name: "CI2 Coste efectivo m3 última factura"
+        unique_id: ci2_coste_efectivo_m3_ultima_factura
+        icon: mdi:cash
+        unit_of_measurement: "€/m³"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_facturas',
+               'coste_efectivo_m3_ultima_factura_eur'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      - name: "CI2 Total facturado 12 meses"
+        unique_id: ci2_total_facturado_12_meses
+        icon: mdi:cash-multiple
+        device_class: monetary
+        unit_of_measurement: "€"
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_facturas',
+               'total_facturado_12m_eur'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      - name: "CI2 Media facturas 12 meses"
+        unique_id: ci2_media_facturas_12_meses
+        icon: mdi:chart-line
+        device_class: monetary
+        unit_of_measurement: "€"
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_facturas',
+               'media_facturas_12m_eur'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      - name: "CI2 Número facturas 12 meses"
+        unique_id: ci2_numero_facturas_12_meses
+        icon: mdi:counter
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_facturas',
+               'numero_facturas_12m'
+             )
+             | int(0) }}
+
+
+      - name: "CI2 Estado última factura"
+        unique_id: ci2_estado_ultima_factura
+        icon: mdi:receipt-text-check
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_facturas',
+               'estado_ultima_factura'
+             )
+             | default('unknown', true) }}
+
+
+      - name: "CI2 Última actualización facturas"
+        unique_id: ci2_ultima_actualizacion_facturas
+        icon: mdi:update
+        device_class: timestamp
+
+        state: >
+          {% set fecha = state_attr(
+            'sensor.ci2_facturas',
+            'ultima_actualizacion'
+          ) %}
+
+          {% if fecha not in [
+            none,
+            '',
+            'unknown',
+            'unavailable'
+          ] %}
+            {{ fecha }}
+          {% else %}
+            {{ none }}
+          {% endif %}
+
+
+      # ------------------------------------------------------
+      # CONSUMO DEL DÍA
+      # ------------------------------------------------------
+
+      - name: "CI2 Consumo ayer"
+        unique_id: ci2_consumo_ayer
+        icon: mdi:water
+        unit_of_measurement: "L"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'consumo_total_l'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      # ------------------------------------------------------
+      # MEDIA HORARIA
+      # ------------------------------------------------------
+
+      - name: "CI2 Consumo medio horario"
+        unique_id: ci2_consumo_medio_horario
+        icon: mdi:water-percent
+        unit_of_measurement: "L"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'media_horaria_l'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      # ------------------------------------------------------
+      # MÁXIMO HORARIO
+      # ------------------------------------------------------
+
+      - name: "CI2 Consumo máximo horario"
+        unique_id: ci2_consumo_maximo_horario
+        icon: mdi:chart-line-variant
+        unit_of_measurement: "L"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'maximo_horario_l'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      # ------------------------------------------------------
+      # HORA DEL MÁXIMO
+      # ------------------------------------------------------
+
+      - name: "CI2 Hora máximo consumo"
+        unique_id: ci2_hora_maximo_consumo
+        icon: mdi:clock-outline
+
+        state: >
+          {% set hora = state_attr(
+            'sensor.ci2_datos',
+            'hora_maximo'
+          ) %}
+
+          {% if hora not in [
+            none,
+            '',
+            'unknown'
+          ] %}
+            {{ hora }}
+          {% else %}
+            unknown
+          {% endif %}
+
+
+      # ------------------------------------------------------
+      # HORAS CON CONSUMO
+      # ------------------------------------------------------
+
+      - name: "CI2 Horas con consumo"
+        unique_id: ci2_horas_con_consumo
+        icon: mdi:clock-check-outline
+        unit_of_measurement: "h"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'horas_con_consumo'
+             )
+             | int(0) }}
+
+
+      # ------------------------------------------------------
+      # HORAS RECIBIDAS
+      # ------------------------------------------------------
+
+      - name: "CI2 Horas recibidas"
+        unique_id: ci2_horas_recibidas
+        icon: mdi:counter
+        unit_of_measurement: "h"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'horas_recibidas'
+             )
+             | int(0) }}
+
+
+      # ------------------------------------------------------
+      # CONSUMO NOCTURNO
+      # 00:00 - 06:00
+      # ------------------------------------------------------
+
+      - name: "CI2 Consumo nocturno"
+        unique_id: ci2_consumo_nocturno
+        icon: mdi:weather-night
+        unit_of_measurement: "L"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'consumo_nocturno_l'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      # ------------------------------------------------------
+      # CONSUMO MAÑANA
+      # 06:00 - 12:00
+      # ------------------------------------------------------
+
+      - name: "CI2 Consumo mañana"
+        unique_id: ci2_consumo_manana
+        icon: mdi:weather-sunset-up
+        unit_of_measurement: "L"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'consumo_manana_l'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      # ------------------------------------------------------
+      # CONSUMO TARDE
+      # 12:00 - 18:00
+      # ------------------------------------------------------
+
+      - name: "CI2 Consumo tarde"
+        unique_id: ci2_consumo_tarde
+        icon: mdi:white-balance-sunny
+        unit_of_measurement: "L"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'consumo_tarde_l'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      # ------------------------------------------------------
+      # CONSUMO NOCHE
+      # 18:00 - 24:00
+      # ------------------------------------------------------
+
+      - name: "CI2 Consumo noche"
+        unique_id: ci2_consumo_noche
+        icon: mdi:weather-sunset-down
+        unit_of_measurement: "L"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'consumo_noche_l'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      # ------------------------------------------------------
+      # MEDIA ÚLTIMOS 7 DÍAS
+      # ------------------------------------------------------
+
+      - name: "CI2 Media diaria 7 días"
+        unique_id: ci2_media_diaria_7_dias
+        icon: mdi:chart-areaspline
+        unit_of_measurement: "L"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'media_7d_l'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      # ------------------------------------------------------
+      # MEDIA ÚLTIMOS 30 DÍAS
+      # ------------------------------------------------------
+
+      - name: "CI2 Media diaria 30 días"
+        unique_id: ci2_media_diaria_30_dias
+        icon: mdi:chart-areaspline
+        unit_of_measurement: "L"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'media_30d_l'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      # ------------------------------------------------------
+      # MÁXIMO ÚLTIMOS 30 DÍAS
+      # ------------------------------------------------------
+
+      - name: "CI2 Máximo diario 30 días"
+        unique_id: ci2_maximo_diario_30_dias
+        icon: mdi:arrow-up-bold
+        unit_of_measurement: "L"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'maximo_30d_l'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      # ------------------------------------------------------
+      # MÍNIMO ÚLTIMOS 30 DÍAS
+      # ------------------------------------------------------
+
+      - name: "CI2 Mínimo diario 30 días"
+        unique_id: ci2_minimo_diario_30_dias
+        icon: mdi:arrow-down-bold
+        unit_of_measurement: "L"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'minimo_30d_l'
+             )
+             | float(0)
+             | round(2) }}
+
+
+      # ------------------------------------------------------
+      # VARIACIÓN VS MEDIA 7 DÍAS
+      # ------------------------------------------------------
+
+      - name: "CI2 Variación respecto media 7 días"
+        unique_id: ci2_variacion_media_7_dias
+        icon: mdi:percent
+        unit_of_measurement: "%"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'variacion_7d_pct'
+             )
+             | float(0)
+             | round(1) }}
+
+
+      # ------------------------------------------------------
+      # VARIACIÓN VS MEDIA 30 DÍAS
+      # ------------------------------------------------------
+
+      - name: "CI2 Variación respecto media 30 días"
+        unique_id: ci2_variacion_media_30_dias
+        icon: mdi:percent
+        unit_of_measurement: "%"
+        state_class: measurement
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'variacion_30d_pct'
+             )
+             | float(0)
+             | round(1) }}
+
+
+      # ------------------------------------------------------
+      # FECHA DE LOS DATOS
+      # ------------------------------------------------------
+
+      - name: "CI2 Fecha datos"
+        unique_id: ci2_fecha_datos
+        icon: mdi:calendar
+
+        state: >
+          {{ state_attr(
+               'sensor.ci2_datos',
+               'fecha'
+             )
+             | default('unknown', true) }}
+
+
+      # ------------------------------------------------------
+      # ÚLTIMA ACTUALIZACIÓN
+      # ------------------------------------------------------
+
+      - name: "CI2 Última actualización"
+        unique_id: ci2_ultima_actualizacion
+        icon: mdi:update
+        device_class: timestamp
+
+        state: >
+          {% set fecha = state_attr(
+            'sensor.ci2_datos',
+            'ultima_actualizacion'
+          ) %}
+
+          {% if fecha not in [
+            none,
+            '',
+            'unknown',
+            'unavailable'
+          ] %}
+            {{ fecha }}
+          {% else %}
+            {{ none }}
+          {% endif %}
+
+
+  # ==========================================================
+  # COSTE MEDIO EFECTIVO DEL AGUA - ÚLTIMOS 12 MESES
+  # ==========================================================
+  #
+  # El suministro se factura bimestralmente. El add-on ya
+  # informa del número de facturas correspondientes a los
+  # últimos 12 meses (normalmente 6) y del importe total
+  # facturado en ese periodo.
+  #
+  # Para obtener un precio efectivo representativo no hacemos
+  # la media simple de los €/m³ de cada factura. Calculamos:
+  #
+  #   total facturado 12 meses / total m³ facturados 12 meses
+  #
+  # De esta forma cada factura pesa según su consumo real y el
+  # resultado incorpora, de forma prorrateada, cuotas fijas,
+  # impuestos y demás conceptos incluidos en la factura.
+  # ==========================================================
+
+  - sensor:
+
+      - name: "CI2 Consumo facturado 12 meses"
+        unique_id: ci2_consumo_facturado_12_meses
+        icon: mdi:water
+        unit_of_measurement: "m³"
+        state_class: measurement
+
+        state: >
+          {% set facturas = state_attr('sensor.ci2_facturas', 'facturas') %}
+          {% set n = state_attr('sensor.ci2_facturas', 'numero_facturas_12m') | int(0) %}
+          {% set ns = namespace(total=0) %}
+
+          {% if facturas is iterable
+                and facturas is not string
+                and n > 0 %}
+            {% for f in facturas[:n] %}
+              {% if f is mapping %}
+                {% set consumo =
+                     f.get(
+                       'consumo_m3',
+                       f.get(
+                         'consumo_factura_m3',
+                         f.get(
+                           'consumo',
+                           f.get('m3', 0)
+                         )
+                       )
+                     )
+                     | float(0) %}
+                {% set ns.total = ns.total + consumo %}
+              {% endif %}
+            {% endfor %}
+          {% endif %}
+
+          {{ ns.total | round(2) }}
+
+        attributes:
+          facturas_utilizadas: >
+            {{ state_attr(
+                 'sensor.ci2_facturas',
+                 'numero_facturas_12m'
+               )
+               | int(0) }}
+
+          criterio: >
+            Últimas facturas incluidas por el add-on en su ventana de 12 meses
+
+
+      - name: "CI2 Coste medio m3 12 meses"
+        unique_id: ci2_coste_medio_m3_12_meses
+        icon: mdi:cash
+        unit_of_measurement: "€/m³"
+        state_class: measurement
+
+        state: >
+          {% set importe =
+               state_attr(
+                 'sensor.ci2_facturas',
+                 'total_facturado_12m_eur'
+               )
+               | float(0) %}
+
+          {% set consumo =
+               states('sensor.ci2_consumo_facturado_12_meses')
+               | float(0) %}
+
+          {% if importe > 0 and consumo > 0 %}
+            {{ (importe / consumo) | round(4) }}
+          {% else %}
+            {{ none }}
+          {% endif %}
+
+        attributes:
+          total_facturado_12m_eur: >
+            {{ state_attr(
+                 'sensor.ci2_facturas',
+                 'total_facturado_12m_eur'
+               )
+               | float(0)
+               | round(2) }}
+
+          consumo_facturado_12m_m3: >
+            {{ states(
+                 'sensor.ci2_consumo_facturado_12_meses'
+               )
+               | float(0)
+               | round(2) }}
+
+          facturas_utilizadas: >
+            {{ state_attr(
+                 'sensor.ci2_facturas',
+                 'numero_facturas_12m'
+               )
+               | int(0) }}
+
+
+  # ==========================================================
+  # BINARY SENSORS
+  # ==========================================================
+
+  - binary_sensor:
+
+      # ------------------------------------------------------
+      # ESTADO DEL ADD-ON
+      # ------------------------------------------------------
+
+      - name: "CI2 Datos correctos"
+        unique_id: ci2_datos_correctos
+        icon: mdi:water-check
+
+        state: >
+          {{ states('sensor.ci2_datos') == 'ok' }}
+
+
+      # ------------------------------------------------------
+      # CONTROL DE INTEGRIDAD
+      #
+      # No obligamos a que sean 24 horas porque Canal puede
+      # entregar 23 registros en determinados días.
+      # Consideramos razonable >= 23.
+      # ------------------------------------------------------
+
+      - name: "CI2 Datos horarios completos"
+        unique_id: ci2_datos_horarios_completos
+        icon: mdi:clock-check-outline
+
+        state: >
+          {{ states('sensor.ci2_horas_recibidas') | int(0) >= 23 }}
+
+
+      # ------------------------------------------------------
+      # ESTADO DE FACTURACIÓN
+      # ------------------------------------------------------
+
+      - name: "CI2 Facturas correctas"
+        unique_id: ci2_facturas_correctas
+        icon: mdi:receipt-text-check
+
+        state: >
+          {{ states('sensor.ci2_facturas') == 'ok' }}
+
+
+      # ------------------------------------------------------
+      # POSIBLE CONSUMO NOCTURNO
+      #
+      # De momento NO lo considero fuga automáticamente.
+      # Solo señala que hubo consumo entre 00:00 y 06:00.
+      # ------------------------------------------------------
+
+      - name: "CI2 Consumo nocturno detectado"
+        unique_id: ci2_consumo_nocturno_detectado
+        icon: mdi:water-alert
+
+        state: >
+          {{ states('sensor.ci2_consumo_nocturno') | float(0) > 0 }}
+
+  # ==========================================================
+  # SENSOR PARA EL PANEL DE ENERGÍA
+  # ==========================================================
+  #
+  # El panel de Energía necesita un sensor acumulativo de agua
+  # (device_class: water + state_class: total_increasing).
+  #
+  # Se construye a partir del histórico diario de CI2 para:
+  # - no contabilizar dos veces un día si el add-on no actualiza;
+  # - recuperar varios días de golpe cuando el add-on vuelve a
+  #   funcionar tras una interrupción;
+  # - mantener un total siempre creciente apto para estadísticas.
+  #
+  # IMPORTANTE:
+  # Home Assistant registra el incremento cuando este sensor se
+  # actualiza. Si CI2 entrega varios días atrasados de una vez,
+  # el total será correcto, pero ese incremento aparecerá en el
+  # panel de Energía en el momento de la actualización, no
+  # retroactivamente en las fechas originales.
+  # ==========================================================
+
+  - triggers:
+      - trigger: homeassistant
+        event: start
+
+      - trigger: state
+        entity_id: sensor.ci2_historico_diario
+
+    sensor:
+
+      - name: "CI2 Consumo total acumulado"
+        unique_id: ci2_consumo_total_acumulado
+        icon: mdi:water
+        device_class: water
+        unit_of_measurement: "L"
+        state_class: total_increasing
+
+        state: >
+          {% set dias = state_attr(
+               'sensor.ci2_historico_diario',
+               'dias'
+             ) %}
+          {% set total_previo = this.state | float(0) %}
+          {% set ultima_fecha = this.attributes.get(
+               'ultima_fecha_contabilizada',
+               ''
+             ) %}
+
+          {% if dias is mapping and (dias | count) > 0 %}
+            {% set ns = namespace(nuevo_consumo=0) %}
+
+            {% for fecha, consumo in dias.items() %}
+              {% if ultima_fecha == '' or fecha > ultima_fecha %}
+                {% set ns.nuevo_consumo =
+                     ns.nuevo_consumo + (consumo | float(0)) %}
+              {% endif %}
+            {% endfor %}
+
+            {{ (total_previo + ns.nuevo_consumo) | round(2) }}
+          {% else %}
+            {{ total_previo | round(2) }}
+          {% endif %}
+
+        attributes:
+
+          ultima_fecha_contabilizada: >
+            {% set dias = state_attr(
+                 'sensor.ci2_historico_diario',
+                 'dias'
+               ) %}
+            {% set fecha_previa = this.attributes.get(
+                 'ultima_fecha_contabilizada',
+                 ''
+               ) %}
+
+            {% if dias is mapping and (dias | count) > 0 %}
+              {% set ns = namespace(ultima=fecha_previa) %}
+
+              {% for fecha, consumo in dias.items() %}
+                {% if ns.ultima == '' or fecha > ns.ultima %}
+                  {% set ns.ultima = fecha %}
+                {% endif %}
+              {% endfor %}
+
+              {{ ns.ultima }}
+            {% else %}
+              {{ fecha_previa }}
+            {% endif %}
+
+          dias_disponibles_fuente: >
+            {% set dias = state_attr(
+                 'sensor.ci2_historico_diario',
+                 'dias'
+               ) %}
+
+            {% if dias is mapping %}
+              {{ dias | count }}
+            {% else %}
+              0
+            {% endif %}
+
+          ultima_actualizacion_fuente: >
+            {{ state_attr(
+                 'sensor.ci2_historico_diario',
+                 'ultima_actualizacion'
+               )
+               | default('unknown', true) }}
+

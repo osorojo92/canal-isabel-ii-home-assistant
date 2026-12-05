@@ -1,0 +1,74 @@
+type: vertical-stack
+cards:
+- type: custom:mushroom-title-card
+  title: Distribución del consumo
+- type: grid
+  columns: 2
+  square: false
+  cards:
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_consumo_nocturno
+    name: Amanecer
+    icon: mdi:weather-night
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_consumo_manana
+    name: Mañana
+    icon: mdi:weather-sunset-up
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_consumo_tarde
+    name: Tarde
+    icon: mdi:white-balance-sunny
+    primary_info: state
+    secondary_info: name
+  - type: custom:mushroom-entity-card
+    entity: sensor.ci2_consumo_noche
+    name: Anochece
+    icon: mdi:weather-sunset-down
+    primary_info: state
+    secondary_info: name
+- type: custom:mushroom-template-card
+  primary: Consumo por hora
+  secondary: Distribución en 24 horas
+  icon: mdi:chart-bar
+  icon_color: blue
+  tap_action:
+    action: fire-dom-event
+    browser_mod:
+      service: browser_mod.popup
+      data:
+        title: 💧 Consumo por hora
+        adaptive: true
+        content:
+          type: custom:apexcharts-card
+          header:
+            show: true
+            title: Consumo por hora
+            show_states: false
+          graph_span: 1d
+          span:
+            start: day
+            offset: -1d
+          apex_config:
+            chart:
+              height: 280
+            xaxis:
+              type: datetime
+            yaxis:
+              decimalsInFloat: 0
+              title:
+                text: Litros
+            tooltip:
+              x:
+                format: HH:mm
+          series:
+          - entity: sensor.ci2_datos
+            name: Consumo
+            type: column
+            data_generator: "const datos = entity.attributes.consumo_por_hora || {};\nconst fecha = entity.attributes.fecha;\n\
+              \nif (!fecha) {\n  return [];\n}\n\nreturn Object.entries(datos)\n  .sort((a, b) => Number(a[0]) - Number(b[0]))\n\
+              \  .map(([hora, consumo]) => {\n    const h = Number(hora);\n    const timestamp = new Date(\n      `${fecha}T${String(h).padStart(2,\
+              \ '0')}:00:00`\n    ).getTime();\n\n    return [\n      timestamp,\n      Number(consumo)\n    ];\n  });\n"
