@@ -103,6 +103,20 @@ class DataIntegrityTests(unittest.TestCase):
             with self.subTest(broken=broken), self.assertRaises(ValueError):
                 app.build_invoices_json(header + (valid if broken else "") + broken)
 
+    def test_real_format_with_synthetic_data(self):
+        # Estructura observada en la exportación real; sin datos de clientes.
+        header = ("TITULAR,CONTRATO,SUMINISTRO,FACTURA,FECHA,IMPORTE,"
+                  "BASE IMPONIBLE SOMETIDA AL 10% DE IVA,IMPORTE IVA,BASE EXENTA DE IVA,"
+                  "CONSUMO,LECTURA,TARIFA,TIPO,PERIODO DESDE,PERIODO HASTA,TIPO CALCULO,ESTADO,DIR. FINCA\n")
+        rows = ("PERSONA FICTICIA,C1,S1,F1,03/01/2026,25.30,20,2,3.30,8,99,T,C,01/11/2025,01/01/2026,LECTURA,Pagada,DOMICILIO FICTICIO\n"
+                "PERSONA FICTICIA,C1,S1,F2,02/01/2026,-5.30,-5,-0.30,0,0,,T,C,,,,Pagada,DOMICILIO FICTICIO\n")
+        data = app.build_invoices_json(header + rows)
+        self.assertEqual(data["numero_facturas_total"], 2)
+        self.assertEqual(data["importe_ultima_factura_eur"], 25.30)
+        self.assertEqual(data["facturas"][1]["importe_eur"], -5.30)
+        self.assertIsNone(data["facturas"][1]["periodo_desde"])
+        self.assertIsNone(data["facturas"][1]["coste_efectivo_m3_eur"])
+
     def test_freshness_separates_old_data_and_failure(self):
         now = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
         app.write_json_atomic(app.RESUMEN_FILE, {"estado": "ok", "fecha": "2026-12-01",
@@ -143,16 +157,13 @@ class DataIntegrityTests(unittest.TestCase):
         app.FACTURAS_CSV_FILE.write_text("anterior")
         app.FACTURAS_FILE.write_text('{"estado":"ok","fecha_ultima_factura":"2026-10-01"}')
         page = Mock()
-        page.locator.return_value.count.return_value = 1
-        download_context = page.expect_download.return_value
-        download_context.__enter__ = Mock(return_value=Mock())
-        download_context.__exit__ = Mock(return_value=False)
-        download = download_context.__enter__.return_value.value
-        download.save_as.side_effect = lambda name: Path(name).write_text(
-            "FACTURA,FECHA,IMPORTE,CONSUMO\nF1,01/12/2026,20,10\nF2,invalid,4,3\n")
+        def invalid_download(page, destination):
+            destination.write_text(
+                "FACTURA,FECHA,IMPORTE,CONSUMO\nF1,01/12/2026,20,10\nF2,invalid,4,3\n")
         before = (app.FACTURAS_CSV_FILE.read_bytes(), app.FACTURAS_FILE.read_bytes())
         with patch.object(app, "session_is_valid", return_value=True), \
-             patch.object(app, "should_refresh_invoices", return_value=True):
+             patch.object(app, "should_refresh_invoices", return_value=True), \
+             patch.object(app, "download_invoice_csv", side_effect=invalid_download):
             with self.assertRaises(ValueError):
                 app.download_and_process_invoices(page)
         self.assertEqual(before, (app.FACTURAS_CSV_FILE.read_bytes(), app.FACTURAS_FILE.read_bytes()))

@@ -20,6 +20,7 @@ from playwright.sync_api import (
 
 from browser_cache import DISK_CACHE_ARG, close_and_clean
 from data_integrity import data_freshness, publish_validated, read_valid_json, temporary_peer
+from invoice_download import download_invoice_csv
 
 from auto_login import (
     attempt_auto_relogin,
@@ -3131,49 +3132,8 @@ def download_and_process_invoices(
             "La sesión dejó de ser válida al abrir Facturas."
         )
 
-    selectors = [
-        'a[href*="listadoFacturasConsumo"][href*="export"]',
-        'a[href*="export"][href*="fileFormat=CSV"]',
-        'a:has-text("CSV")',
-    ]
-
-    export_link = None
-
-    for selector in selectors:
-        candidate = page.locator(
-            selector
-        )
-
-        if candidate.count() > 0:
-            export_link = candidate.last
-            _LOGGER.info(
-                "Enlace CSV de facturas encontrado con selector: %s",
-                selector,
-            )
-            break
-
-    if export_link is None:
-        raise RuntimeError(
-            "No se encuentra el enlace CSV de facturas."
-        )
-
-    export_url = export_link.get_attribute(
-        "href"
-    )
-
-    _LOGGER.info(
-        "URL de exportación de facturas localizada: %s",
-        export_url,
-    )
-
-    with page.expect_download(
-        timeout=60000
-    ) as download_info:
-        export_link.click()
-
-    download = download_info.value
     with temporary_peer(FACTURAS_CSV_FILE) as candidate:
-        download.save_as(str(candidate))
+        download_invoice_csv(page, candidate)
         raw = candidate.read_bytes()
         content = None
         for encoding in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):

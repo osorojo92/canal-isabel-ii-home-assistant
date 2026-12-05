@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.3.9] - 2026-12-05
+
+### Fixed
+
+- Descarga de facturas: priorizar enlaces CSV visibles en lugar del último enlace del HTML, que puede estar oculto.
+- Si no se puede pulsar un enlace visible, usar otro equivalente o una solicitud GET de respaldo con las cookies del contexto autenticado.
+- Validar que la URL pertenece a la exportación CSV de facturas de Canal; rechazar URLs ambiguas, redirecciones, respuestas HTML/JSON/XML y archivos vacíos.
+- Mantener la validación del contenido y publicación atómica de la 1.3.8, sin cambios en la autenticación ni en telelecturas.
+
+### Validation
+
+- Pruebas de enlaces visibles/ocultos, alternativas y respuestas inválidas.
+- Prueba del formato real de 18 columnas con datos sintéticos, importes negativos y campos opcionales vacíos.
+
+
 ## [1.3.8] - 2026-12-05
 
 ### Fixed

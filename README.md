@@ -48,6 +48,10 @@ Si aparece CAPTCHA o el intento automático falla, no vuelve a insistir en las s
 
 Las credenciales se configuran en las opciones del add-on mediante `username`, `password` y `user_type`. La contraseña se muestra enmascarada en la interfaz.
 
+## Descarga de facturas
+
+El complemento prioriza los enlaces CSV visibles y, si no puede pulsarlos, utiliza como respaldo una URL de exportación CSV válida obtenida de la página de facturas, con la misma sesión autenticada. Se conservan las comprobaciones de integridad y los datos anteriores ante errores.
+
 ## Protección de datos
 
 Las descargas se validan antes de sustituir los ficheros previos. Los días incompletos no eliminan valores históricos válidos. La facturación se intenta independientemente de las telelecturas si la sesión lo permite. El estado de ejecución indica validez y antigüedad por separado; consultar DOCS.md.
