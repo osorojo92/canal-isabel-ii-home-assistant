@@ -19,6 +19,7 @@ from playwright.sync_api import (
 )
 
 from browser_cache import DISK_CACHE_ARG, close_and_clean
+from data_integrity import data_freshness, publish_validated, read_valid_json, temporary_peer
 
 from auto_login import (
     attempt_auto_relogin,
@@ -131,6 +132,8 @@ def write_status(
     message: str,
     code: int = 0,
     csv_bytes: int | None = None,
+    telelecturas_resultado: str = "no_ejecutado",
+    facturas_resultado: str = "no_ejecutado",
 ) -> None:
 
     data = {
@@ -144,6 +147,8 @@ def write_status(
             .isoformat()
         ),
         "modo": "auto",
+        "telelecturas": data_freshness(RESUMEN_FILE, "telelecturas", telelecturas_resultado),
+        "facturas": data_freshness(FACTURAS_FILE, "facturas", facturas_resultado),
     }
 
     if csv_bytes is not None:
@@ -1333,28 +1338,13 @@ def find_csv_link(
 def download_csv(
     page,
     context,
+    destination: Path,
 ) -> int:
 
     csv_link = find_csv_link(
         page,
         context,
     )
-
-    if CSV_FILE.exists():
-
-        try:
-            CSV_FILE.unlink()
-
-        except Exception as err:
-
-            fail(
-                context,
-                51,
-                (
-                    "No se puede borrar "
-                    f"el CSV anterior: {err}"
-                ),
-            )
 
     _LOGGER.info(
         "Descargando CSV horario..."
@@ -1378,7 +1368,7 @@ def download_csv(
         )
 
         download.save_as(
-            str(CSV_FILE)
+            str(destination)
         )
 
     except Exception as err:
@@ -1392,7 +1382,7 @@ def download_csv(
             ),
         )
 
-    if not CSV_FILE.exists():
+    if not destination.exists():
 
         fail(
             context,
@@ -1404,7 +1394,7 @@ def download_csv(
         )
 
     size = (
-        CSV_FILE
+        destination
         .stat()
         .st_size
     )
@@ -1426,11 +1416,12 @@ def download_csv(
 
 def read_csv_text(
     context,
+    source: Path,
 ) -> str:
 
     try:
 
-        raw = CSV_FILE.read_bytes()
+        raw = source.read_bytes()
 
     except Exception as err:
 
@@ -1482,11 +1473,10 @@ def read_csv_text(
 
 def validate_hourly_csv(
     context,
+    source: Path,
 ) -> str:
 
-    content = read_csv_text(
-        context
-    )
+    content = read_csv_text(context, source)
 
     upper_content = (
         content.upper()
@@ -1543,9 +1533,10 @@ def parse_decimal(
     )
 
     try:
-        return Decimal(
-            value
-        )
+        number = Decimal(value)
+        if not number.is_finite():
+            raise ValueError("Valor de consumo no finito.")
+        return number
 
     except InvalidOperation:
         raise ValueError(
@@ -1559,9 +1550,8 @@ def parse_hourly_csv(
 ) -> dict:
 
     reader = csv.DictReader(
-        io.StringIO(
-            content
-        )
+        io.StringIO(content),
+        strict=True,
     )
 
     required_columns = {
@@ -1607,6 +1597,9 @@ def parse_hourly_csv(
 
     for row in reader:
 
+        if None in row or any(row.get(key) is None for key in required_columns):
+            fail(context, 70, "Fila incompleta o con columnas adicionales en CSV horario.")
+
         frecuencia = (
             row
             .get(
@@ -1639,7 +1632,7 @@ def parse_hourly_csv(
         )
 
         if not fecha_hora:
-            continue
+            fail(context, 71, "Fecha/Hora vacía en una fila horaria.")
 
         parts = (
             fecha_hora
@@ -1712,9 +1705,10 @@ def parse_hourly_csv(
                 ),
             )
 
-        consumo = parse_decimal(
-            consumo_text
-        )
+        try:
+            consumo = parse_decimal(consumo_text)
+        except ValueError:
+            fail(context, 75, "Valor de consumo no válido en el CSV horario.")
 
         fecha_iso = (
             fecha_obj
@@ -1986,63 +1980,21 @@ def build_day_summary(
 # ============================================================
 
 def load_history() -> dict:
-
     if not HISTORICO_FILE.exists():
-
-        return {
-            "ultima_actualizacion": None,
-            "dias": {},
-        }
-
+        return {"ultima_actualizacion": None, "dias": {}}
     try:
-
-        data = json.loads(
-            HISTORICO_FILE.read_text(
-                encoding="utf-8"
-            )
-        )
-
-        if not isinstance(
-            data,
-            dict,
-        ):
-
-            raise ValueError(
-                "Formato histórico inválido."
-            )
-
-        if not isinstance(
-            data.get(
-                "dias"
-            ),
-            dict,
-        ):
-
-            data[
-                "dias"
-            ] = {}
-
+        data = json.loads(HISTORICO_FILE.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or not isinstance(data.get("dias"), dict):
+            raise ValueError("Formato histórico inválido.")
         return data
-
-    except Exception as err:
-
-        _LOGGER.warning(
-            (
-                "No se pudo leer el histórico "
-                "existente: %s. "
-                "Se creará uno nuevo."
-            ),
-            err,
-        )
-
-        return {
-            "ultima_actualizacion": None,
-            "dias": {},
-        }
+    except (OSError, ValueError) as err:
+        raise RuntimeError("Histórico existente ilegible; se conserva sin cambios.") from err
 
 
 def update_history(
     parsed_data: dict,
+    *,
+    persist: bool = True,
 ) -> dict:
 
     history = load_history()
@@ -2066,7 +2018,7 @@ def update_history(
     updated_days = 0
 
     incomplete_days = 0
-    removed_incomplete_days = 0
+    preserved_incomplete_days = 0
 
     for fecha_iso, data in (
         parsed_data[
@@ -2094,35 +2046,13 @@ def update_history(
 
             incomplete_days += 1
 
-            # Si una versión anterior guardó ese día como
-            # válido, lo eliminamos automáticamente.
             if fecha_iso in days:
-
-                del days[
-                    fecha_iso
-                ]
-
-                removed_incomplete_days += 1
-
-                _LOGGER.warning(
-                    (
-                        "Día %s eliminado del histórico: "
-                        "solo contiene %s horas."
-                    ),
-                    fecha_iso,
-                    horas_recibidas,
-                )
-
+                preserved_incomplete_days += 1
+                _LOGGER.warning("Día %s incompleto (%s horas): se conserva el valor previo.",
+                                fecha_iso, horas_recibidas)
             else:
-
-                _LOGGER.warning(
-                    (
-                        "Día %s ignorado: "
-                        "solo contiene %s horas."
-                    ),
-                    fecha_iso,
-                    horas_recibidas,
-                )
+                _LOGGER.warning("Día %s ignorado: solo contiene %s horas.",
+                                fecha_iso, horas_recibidas)
 
             continue
 
@@ -2170,10 +2100,8 @@ def update_history(
         .isoformat()
     )
 
-    write_json_atomic(
-        HISTORICO_FILE,
-        history,
-    )
+    if persist:
+        write_json_atomic(HISTORICO_FILE, history)
 
     final_count = len(
         history[
@@ -2212,10 +2140,9 @@ def update_history(
 
     _LOGGER.info(
         (
-            "  Días incompletos eliminados "
-            "del histórico: %s"
+            "  Días incompletos con valor anterior conservado: %s"
         ),
-        removed_incomplete_days,
+        preserved_incomplete_days,
     )
 
     _LOGGER.info(
@@ -2422,11 +2349,8 @@ def log_history_integrity(
 def generate_summary_files(
     context,
     parsed_data: dict,
+    csv_candidate: Path | None = None,
 ) -> dict:
-
-    history = update_history(
-        parsed_data
-    )
 
     # ------------------------------------------------------------
     # Solo utilizar días completos para canal_resumen.json
@@ -2470,6 +2394,11 @@ def generate_summary_files(
     latest_date_iso = max(
         complete_days.keys()
     )
+
+    previous = read_valid_json(RESUMEN_FILE)
+    if previous and isinstance(previous.get("fecha"), str) and previous["fecha"] > latest_date_iso:
+        fail(context, 76, "La descarga es anterior al último resumen válido; se conservan los datos.")
+    history = update_history(parsed_data, persist=False)
 
     if (
         latest_received_date_iso
@@ -2631,10 +2560,8 @@ def generate_summary_files(
         }
     )
 
-    write_json_atomic(
-        RESUMEN_FILE,
-        summary,
-    )
+    publish_validated(csv_candidate, CSV_FILE if csv_candidate else None,
+                      {HISTORICO_FILE: history, RESUMEN_FILE: summary})
 
     _LOGGER.info(
         (
@@ -2970,20 +2897,13 @@ def set_date_range(
 # ============================================================
 
 def should_refresh_invoices() -> bool:
-    """Actualiza facturas como máximo una vez al día."""
-
-    if not FACTURAS_FILE.exists():
-        return True
-
+    """Actualizar como máximo una vez al día si hay datos válidos."""
+    freshness = data_freshness(FACTURAS_FILE, "facturas", "omitido")
     try:
-        modified = datetime.fromtimestamp(
-            FACTURAS_FILE.stat().st_mtime
-        ).astimezone().date()
-
-        return modified < datetime.now().astimezone().date()
-
-    except Exception:
-        return True
+        csv_present = FACTURAS_CSV_FILE.stat().st_size > 0
+    except OSError:
+        csv_present = False
+    return not csv_present or not freshness["datos_validos"] or bool(freshness["desactualizados"])
 
 
 def parse_invoice_date(value: str) -> date:
@@ -3021,9 +2941,10 @@ def parse_invoice_decimal(value: str) -> float:
     if "," in raw and "." not in raw:
         raw = raw.replace(",", ".")
 
-    return float(
-        Decimal(raw or "0")
-    )
+    number = Decimal(raw)
+    if not number.is_finite():
+        raise ValueError("Importe o consumo de factura no finito.")
+    return float(number)
 
 
 def build_invoices_json(
@@ -3031,14 +2952,17 @@ def build_invoices_json(
 ) -> dict:
     """Convierte Facturas.csv en un JSON compacto para Home Assistant."""
 
-    reader = csv.DictReader(
-        io.StringIO(content)
-    )
+    reader = csv.DictReader(io.StringIO(content), strict=True)
+    required = {"FACTURA", "FECHA", "IMPORTE", "CONSUMO"}
+    if not required.issubset(reader.fieldnames or []):
+        raise ValueError("Faltan columnas obligatorias en Facturas.csv.")
 
     invoices = []
 
     for row in reader:
 
+        if None in row or any(row.get(key) is None for key in required) or not row["FACTURA"].strip():
+            raise ValueError("Fila de factura incompleta.")
         try:
             invoice_date = parse_invoice_date(
                 row.get("FECHA", "")
@@ -3060,15 +2984,8 @@ def build_invoices_json(
                 row.get("PERIODO HASTA", "")
             )
 
-        except (
-            ValueError,
-            InvalidOperation,
-        ):
-            _LOGGER.warning(
-                "Factura ignorada por formato no reconocido: %s",
-                row,
-            )
-            continue
+        except (ValueError, InvalidOperation) as err:
+            raise ValueError("Factura con formato no válido; se rechaza la descarga completa.") from err
 
         effective_cost = (
             round(
@@ -3186,14 +3103,14 @@ def build_invoices_json(
 
 def download_and_process_invoices(
     page,
-) -> None:
+) -> str:
     """Descarga y procesa Facturas.csv una vez al día."""
 
     if not should_refresh_invoices():
         _LOGGER.info(
             "Facturas ya actualizadas hoy. Se omite la descarga."
         )
-        return
+        return "omitido"
 
     _LOGGER.info(
         "Actualizando histórico de facturas..."
@@ -3255,53 +3172,29 @@ def download_and_process_invoices(
         export_link.click()
 
     download = download_info.value
-
-    download.save_as(
-        str(
-            FACTURAS_CSV_FILE
-        )
-    )
-
-    raw = FACTURAS_CSV_FILE.read_bytes()
-
-    content = None
-
-    for encoding in (
-        "utf-8-sig",
-        "utf-8",
-        "cp1252",
-        "latin-1",
-    ):
-        try:
-            content = raw.decode(
-                encoding
-            )
-            break
-        except UnicodeDecodeError:
-            continue
-
-    if content is None:
-        raise ValueError(
-            "No se puede decodificar Facturas.csv."
-        )
-
-    if (
-        "FACTURA" not in content
-        or "IMPORTE" not in content
-        or "FECHA" not in content
-    ):
-        raise ValueError(
-            "El CSV descargado no parece ser un listado de facturas."
-        )
-
-    data = build_invoices_json(
-        content
-    )
-
-    write_json_atomic(
-        FACTURAS_FILE,
-        data,
-    )
+    with temporary_peer(FACTURAS_CSV_FILE) as candidate:
+        download.save_as(str(candidate))
+        raw = candidate.read_bytes()
+        content = None
+        for encoding in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+            try:
+                content = raw.decode(encoding)
+                break
+            except UnicodeDecodeError:
+                continue
+        if not content:
+            raise ValueError("Facturas.csv vacío o ilegible.")
+        data = build_invoices_json(content)
+        previous = read_valid_json(FACTURAS_FILE)
+        if previous:
+            if previous.get("fecha_ultima_factura", "") > data["fecha_ultima_factura"]:
+                raise ValueError("Descarga de facturas anterior al último listado válido.")
+            current_ids = {item["factura"] for item in data["facturas"]}
+            oldest = min(item["fecha"] for item in data["facturas"])
+            if any(item.get("fecha", "") >= oldest and item.get("factura") not in current_ids
+                   for item in previous.get("facturas", []) if isinstance(item, dict)):
+                raise ValueError("Faltan facturas previamente conocidas en el rango recibido.")
+        publish_validated(candidate, FACTURAS_CSV_FILE, {FACTURAS_FILE: data})
 
     _LOGGER.info(
         (
@@ -3312,6 +3205,81 @@ def download_and_process_invoices(
         data["fecha_ultima_factura"],
         data["importe_ultima_factura_eur"],
     )
+    return "actualizado"
+
+
+def process_hourly(page, context) -> tuple[int, dict]:
+    open_filters(page)
+    start, end = get_history_query_range()
+    select_and_apply_hourly(page, context, start, end)
+    with temporary_peer(CSV_FILE) as candidate:
+        size = download_csv(page, context, candidate)
+        parsed = parse_hourly_csv(context, validate_hourly_csv(context, candidate))
+        if any(not start.isoformat() <= day <= end.isoformat() for day in parsed["dias"]):
+            fail(context, 76, "El CSV contiene fechas fuera del intervalo solicitado.")
+        summary = generate_summary_files(context, parsed, candidate)
+    return size, summary
+
+
+def finish_data_updates(page, context, initial_error: int = 0) -> None:
+    """Aislar ambos flujos tras autenticación o fallo de acceso a consumo."""
+    hourly_code = initial_error
+    hourly_detail = "No se pudo abrir la página de consumo." if initial_error else ""
+    hourly_result = "error" if initial_error else "no_ejecutado"
+    invoices_result = "no_ejecutado"
+    size = None
+    if not initial_error:
+        try:
+            size, summary = process_hourly(page, context)
+            hourly_result = "actualizado"
+            _LOGGER.info("Consumo del día %s: %.2f L", summary["fecha"], summary["consumo_total_l"])
+            save_updated_session(context, page)
+            clear_auth_required_event_marker()
+            clear_auto_relogin_attempt_marker()
+        except SystemExit as err:
+            if err.code in (30, 31):
+                raise
+            hourly_code = err.code if isinstance(err.code, int) and err.code else 99
+            hourly_result = "error"
+            try:
+                status = json.loads(STATUS_FILE.read_text(encoding="utf-8"))
+                if status.get("codigo") == hourly_code:
+                    hourly_detail = status.get("mensaje", "")
+            except (OSError, ValueError, AttributeError):
+                pass
+        except Exception:
+            _LOGGER.exception("No se pudieron actualizar las telelecturas.")
+            hourly_code = 99
+            hourly_result = "error"
+            hourly_detail = "Error procesando las telelecturas; consultar el registro."
+    try:
+        invoices_result = download_and_process_invoices(page)
+        if invoices_result == "actualizado":
+            save_updated_session(context, page)
+    except Exception:
+        _LOGGER.exception("No se pudieron actualizar las facturas.")
+        invoices_result = "error"
+    hourly = data_freshness(RESUMEN_FILE, "telelecturas", hourly_result)
+    invoices = data_freshness(FACTURAS_FILE, "facturas", invoices_result)
+    if hourly_code:
+        state = "parcial" if invoices_result == "actualizado" else "error"
+        code = hourly_code
+    elif (hourly["desactualizados"] or not hourly["datos_validos"]
+          or invoices_result == "error" or not invoices["datos_validos"]
+          or invoices["desactualizados"]):
+        state, code = "parcial", 80
+    else:
+        state, code = "ok", 0
+    message = (
+        f"Telelecturas: {hourly_result}; facturas: {invoices_result}. "
+        "Consultar antigüedad y validez de cada conjunto en canal_estado.json."
+    )
+    if hourly_detail:
+        message += " " + hourly_detail
+    write_status(state, message, code, size, hourly_result, invoices_result)
+    _LOGGER.info("%s Estado global: %s (código %s).", message, state, code)
+    if code:
+        raise SystemExit(code)
 
 
 # ============================================================
@@ -3466,16 +3434,10 @@ def main() -> None:
                     5000
                 )
 
-            except PlaywrightTimeoutError:
-
-                fail(
-                    context,
-                    20,
-                    (
-                        "Timeout abriendo "
-                        "la página de consumo."
-                    ),
-                )
+            except Exception:
+                _LOGGER.exception("No se pudo abrir la página de consumo.")
+                finish_data_updates(page, context, initial_error=20)
+                return
 
             _LOGGER.info(
                 "URL actual: %s",
@@ -3629,124 +3591,7 @@ def main() -> None:
                 "Sesión autenticada correctamente."
             )
 
-            # ------------------------------------------------
-            # Filtros
-            # ------------------------------------------------
-
-            open_filters(
-                page
-            )
-
-            history_start_date, history_end_date = (
-                get_history_query_range()
-            )
-
-            select_and_apply_hourly(
-                page,
-                context,
-                history_start_date,
-                history_end_date,
-            )
-
-            # ------------------------------------------------
-            # Descargar CSV
-            # ------------------------------------------------
-
-            size = download_csv(
-                page,
-                context,
-            )
-
-            # ------------------------------------------------
-            # Validar CSV
-            # ------------------------------------------------
-
-            content = validate_hourly_csv(
-                context
-            )
-
-            # ------------------------------------------------
-            # Procesar CSV
-            # ------------------------------------------------
-
-            parsed_data = parse_hourly_csv(
-                context,
-                content,
-            )
-
-            # ------------------------------------------------
-            # Crear resumen e histórico
-            # ------------------------------------------------
-
-            summary = generate_summary_files(
-                context,
-                parsed_data,
-            )
-
-            # ------------------------------------------------
-            # Facturación (no bloqueante)
-            # ------------------------------------------------
-
-            try:
-                download_and_process_invoices(
-                    page
-                )
-            except Exception as err:
-                _LOGGER.warning(
-                    "No se pudieron actualizar las facturas: %s",
-                    err,
-                )
-
-            # ------------------------------------------------
-            # Actualizar sesión
-            # ------------------------------------------------
-
-            save_updated_session(
-                context,
-                page,
-            )
-
-            # ------------------------------------------------
-            # OK
-            # ------------------------------------------------
-
-            _LOGGER.info(
-                (
-                    "CSV descargado correctamente: "
-                    "%s (%s bytes)"
-                ),
-                CSV_FILE,
-                size,
-            )
-
-            _LOGGER.info(
-                (
-                    "Consumo del día %s: %.2f L"
-                ),
-                summary[
-                    "fecha"
-                ],
-                summary[
-                    "consumo_total_l"
-                ],
-            )
-
-            write_status(
-                "ok",
-                (
-                    "Descarga y procesamiento "
-                    "realizados correctamente."
-                ),
-                0,
-                size,
-            )
-
-            clear_auth_required_event_marker()
-            clear_auto_relogin_attempt_marker()
-
-            _LOGGER.info(
-                "Proceso completado correctamente."
-            )
+            finish_data_updates(page, context)
 
         finally:
             close_and_clean(context, PROFILE_DIR, _LOGGER)

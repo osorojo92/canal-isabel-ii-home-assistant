@@ -73,10 +73,11 @@ COPY canal_playwright.py /app/canal_playwright.py
 COPY auth_browser.py /app/auth_browser.py
 COPY auto_login.py /app/auto_login.py
 COPY browser_cache.py /app/browser_cache.py
-COPY tests/test_browser_cache.py /app/tests/test_browser_cache.py
+COPY data_integrity.py /app/data_integrity.py
+COPY tests/ /app/tests/
 
 # Pruebas locales, sin credenciales ni acceso a Canal.
-RUN python3 -m py_compile /app/canal_playwright.py /app/auth_browser.py /app/auto_login.py /app/browser_cache.py \
+RUN python3 -m py_compile /app/canal_playwright.py /app/auth_browser.py /app/auto_login.py /app/browser_cache.py /app/data_integrity.py \
     && python3 -m unittest discover -s /app/tests \
     && test -z "$(find /ms-playwright -maxdepth 1 -name 'chromium_headless_shell-*' -print -quit)"
 

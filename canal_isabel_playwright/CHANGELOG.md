@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.3.8] - 2026-12-05
+
+### Fixed
+
+- Descargas a archivos temporales; publicación atómica por fichero tras validar y procesar. Conservación de los archivos previos si falla descarga o validación.
+- Los días incompletos no eliminan valores históricos existentes. No se sustituye un resumen por otro más antiguo ni se reconstruye silenciosamente un histórico ilegible.
+- Se rechazan CSV de facturas con columnas requeridas ausentes, filas corruptas o regresiones detectables del listado.
+- Las facturas se intentan actualizar aunque fallen las telelecturas, comprobando la sesión en su propia página; no se añade otro intento de autenticación.
+
+### Changed
+
+- canal_estado.json distingue resultado de cada flujo, validez y antigüedad. Estado parcial y código 80 cuando una descarga válida no garantiza datos actuales o falta facturación.
+- Menos mensajes informativos de x11vnc con -quiet.
+- Sin cambios en credenciales, selectores de login, CAPTCHA, opciones, distribución ni periodicidad.
+
+### Validation
+
+- Nuevas pruebas de datos y flujos independientes, ejecutadas durante la construcción local junto a las pruebas de caché.
+
+
 ## [1.3.7] - 2026-12-05
 
 ### Changed

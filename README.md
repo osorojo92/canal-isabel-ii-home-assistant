@@ -48,6 +48,10 @@ Si aparece CAPTCHA o el intento automático falla, no vuelve a insistir en las s
 
 Las credenciales se configuran en las opciones del add-on mediante `username`, `password` y `user_type`. La contraseña se muestra enmascarada en la interfaz.
 
+## Protección de datos
+
+Las descargas se validan antes de sustituir los ficheros previos. Los días incompletos no eliminan valores históricos válidos. La facturación se intenta independientemente de las telelecturas si la sesión lo permite. El estado de ejecución indica validez y antigüedad por separado; consultar DOCS.md.
+
 ## Almacenamiento
 
 Solo se instala Chromium completo. La caché de disco se configura a 20 MiB y las carpetas regenerables conocidas se limpian tras el cierre correcto del navegador, preservando la sesión y el almacenamiento web. No se requiere ningún registro externo de imágenes.

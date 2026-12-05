@@ -142,6 +142,7 @@ sleep 1
 echo "Arrancando x11vnc..."
 
 x11vnc \
+    -quiet \
     -display :99 \
     -forever \
     -shared \
@@ -311,6 +312,10 @@ do
     if [ "$EXIT_CODE" -eq 0 ]; then
 
         echo "Proceso finalizado correctamente."
+
+    elif [ "$EXIT_CODE" -eq 80 ]; then
+
+        echo "Proceso finalizado parcialmente: revisar canal_estado.json."
 
     elif [ "$EXIT_CODE" -eq 30 ]; then
 
