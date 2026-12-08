@@ -159,3 +159,12 @@ mode: queued
 ```
 
 Conservar una lectura periódica de respaldo (scan_interval: 86400) para eventos perdidos. Los indicadores de frescura del JSON describen la última ejecución; calcular la fecha actual en HA para detectar datos que envejecen entre ejecuciones.
+
+
+## Estabilidad y descarga bajo demanda (1.4.1)
+
+Se guarda la sesión al confirmar acceso privado, incluso si las descargas fallan. No se reinyectan cookies antiguas desde el JSON ni se intenta resolver CAPTCHA. El único envío automático de credenciales espera hasta 45 segundos y se limita a la oficina virtual de Canal. La respuesta 403/429 en navegación se trata como restricción de acceso (83); una página indeterminada no implica por sí sola que la sesión haya caducado (82).
+
+El bucle realiza un único reintento automático a los cinco minutos tras códigos 20 o 60; el resto conserva el intervalo configurado. No se reintentan rápidamente errores de autenticación, estructura o validación. Los eventos data_refresh se mantienen.
+
+Para pedir una descarga real, en modo auto, crear un fichero vacío en /share/canal_isabel_ii/solicitar_actualizacion (por ejemplo, con touch). No contiene datos ni comandos. El bucle lo consume si es reciente (15 minutos), después de cinco minutos desde el fin de la ejecución anterior. Se agrupan peticiones, no se abre otro Chromium, no se fuerza otra autenticación y se conserva la frecuencia máxima diaria de facturas. Durante una espera por autenticación o HTTP 403/429 se descarta la solicitud. El ciclo programado permanece activo. No es un endpoint HTTP ni exige GitHub Actions. En modo login no se ejecutan descargas bajo demanda.

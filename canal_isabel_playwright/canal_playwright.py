@@ -9,6 +9,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -26,6 +27,7 @@ from auto_login import (
     attempt_auto_relogin,
     clear_auto_relogin_attempt_marker,
     load_auto_relogin_options,
+    is_canal_url, is_private_url, page_requires_login,
 )
 
 
@@ -615,34 +617,22 @@ def save_updated_session(
 # COMPROBAR SESIÓN
 # ============================================================
 
-def session_is_valid(
-    page,
-) -> bool:
+def session_is_valid(page) -> bool:
+    return is_private_url(page.url) and not page_requires_login(page)
 
-    url = page.url.lower()
 
-    if (
-        "/group/ovir/" in url
-        and "/login" not in url
-    ):
-        return True
-
-    try:
-
-        if (
-            page
-            .locator(
-                'input[type="password"]'
-            )
-            .count()
-            > 0
-        ):
-            return False
-
-    except Exception:
-        pass
-
-    return False
+def classify_navigation(response) -> int:
+    """Distinguir restricciones del servidor de fallos recuperables."""
+    if response is None:
+        return 20
+    status = response.status
+    if status in (403, 429):
+        return 83
+    if status >= 500 or status == 408:
+        return 20
+    if status >= 400:
+        return 82
+    return 0
 
 
 # ============================================================
@@ -675,55 +665,16 @@ def is_relevant_network_url(
     )
 
 
-def log_request(
-    request,
-) -> None:
-
-    if not is_relevant_network_url(
-        request.url
-    ):
-        return
-
-    _LOGGER.info(
-        "REQUEST %s %s",
-        request.method,
-        request.url,
-    )
-
-    # El cuerpo POST nos interesa especialmente porque
-    # permite comprobar las fechas y la periodicidad
-    # realmente enviadas a Canal.
-    if request.method.upper() == "POST":
-
-        try:
-
-            data = request.post_data
-
-            if data:
-
-                _LOGGER.info(
-                    "POST DATA: %s",
-                    data,
-                )
-
-        except Exception:
-            pass
+def log_request(request) -> None:
+    if is_relevant_network_url(request.url):
+        # No registrar parámetros, cuerpos POST, cookies ni tokens.
+        _LOGGER.info("REQUEST %s %s", request.method, urlsplit(request.url).path)
 
 
-def log_response(
-    response,
-) -> None:
+def log_response(response) -> None:
+    if is_relevant_network_url(response.url):
+        _LOGGER.info("RESPONSE %s %s", response.status, urlsplit(response.url).path)
 
-    if not is_relevant_network_url(
-        response.url
-    ):
-        return
-
-    _LOGGER.info(
-        "RESPONSE %s %s",
-        response.status,
-        response.url,
-    )
 
 # ============================================================
 # ABRIR FILTROS
@@ -3106,6 +3057,10 @@ def build_invoices_json(
     }
 
 
+class AccessRestricted(RuntimeError):
+    """El servidor pide no continuar con peticiones rápidas."""
+
+
 def download_and_process_invoices(
     page,
 ) -> str:
@@ -3121,7 +3076,7 @@ def download_and_process_invoices(
         "Actualizando histórico de facturas..."
     )
 
-    page.goto(
+    response = page.goto(
         FACTURAS_URL,
         wait_until="domcontentloaded",
         timeout=60000,
@@ -3131,6 +3086,11 @@ def download_and_process_invoices(
         3000
     )
 
+    code = classify_navigation(response)
+    if code == 83:
+        raise AccessRestricted("Canal ha restringido el acceso a Facturas (HTTP 403/429).")
+    if code:
+        raise RuntimeError("No se pudo abrir la página de Facturas.")
     if not session_is_valid(page):
         raise RuntimeError(
             "La sesión dejó de ser válida al abrir Facturas."
@@ -3188,7 +3148,7 @@ def process_hourly(page, context) -> tuple[int, dict]:
 def finish_data_updates(page, context, initial_error: int = 0) -> None:
     """Aislar ambos flujos tras autenticación o fallo de acceso a consumo."""
     hourly_code = initial_error
-    hourly_detail = "No se pudo abrir la página de consumo." if initial_error else ""
+    hourly_detail = {20: "Fallo temporal abriendo consumo.", 82: "No se pudo verificar la página de consumo."}.get(initial_error, "")
     hourly_result = "error" if initial_error else "no_ejecutado"
     invoices_result = "no_ejecutado"
     size = None
@@ -3197,9 +3157,8 @@ def finish_data_updates(page, context, initial_error: int = 0) -> None:
             size, summary = process_hourly(page, context)
             hourly_result = "actualizado"
             _LOGGER.info("Consumo del día %s: %.2f L", summary["fecha"], summary["consumo_total_l"])
-            save_updated_session(context, page)
-            clear_auth_required_event_marker()
-            clear_auto_relogin_attempt_marker()
+            if session_is_valid(page):
+                save_updated_session(context, page)
         except SystemExit as err:
             if err.code in (30, 31):
                 raise
@@ -3220,13 +3179,19 @@ def finish_data_updates(page, context, initial_error: int = 0) -> None:
         invoices_result = download_and_process_invoices(page)
         if invoices_result == "actualizado":
             save_updated_session(context, page)
+    except AccessRestricted:
+        _LOGGER.warning("Canal ha restringido el acceso a Facturas; sin reintento rápido.")
+        hourly_code = 83
+        invoices_result = "error"
     except Exception:
         _LOGGER.exception("No se pudieron actualizar las facturas.")
         invoices_result = "error"
     hourly = data_freshness(RESUMEN_FILE, "telelecturas", hourly_result)
     invoices = data_freshness(FACTURAS_FILE, "facturas", invoices_result)
     if hourly_code:
-        state = "parcial" if invoices_result == "actualizado" else "error"
+        state = ("parcial" if hourly_result == "actualizado" or invoices_result == "actualizado"
+                 or (invoices_result == "omitido" and invoices["datos_validos"])
+                 else "error")
         code = hourly_code
     elif (hourly["desactualizados"] or not hourly["datos_validos"]
           or invoices_result == "error" or not invoices["datos_validos"]
@@ -3331,30 +3296,15 @@ def main() -> None:
 
             if session_file_exists:
 
-                state = json.loads(
-                    SESSION_FILE.read_text(
-                        encoding="utf-8"
-                    )
-                )
-
-                _LOGGER.info(
-                    (
-                        "Storage state restaurado: "
-                        "%s cookies, %s origins."
-                    ),
-                    len(
-                        state.get(
-                            "cookies",
-                            [],
-                        )
-                    ),
-                    len(
-                        state.get(
-                            "origins",
-                            [],
-                        )
-                    ),
-                )
+                # El perfil persistente es la fuente de verdad: no
+                # reinyectar cookies de una captura potencialmente antigua.
+                try:
+                    state = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
+                    if not isinstance(state, dict):
+                        raise ValueError("Formato no válido")
+                    _LOGGER.info("Copia de sesión disponible; se utiliza el perfil persistente.")
+                except (OSError, ValueError):
+                    _LOGGER.warning("Copia de sesión ilegible; se conserva el perfil persistente.")
 
             else:
 
@@ -3388,7 +3338,7 @@ def main() -> None:
 
             try:
 
-                page.goto(
+                response = page.goto(
                     CONSUMO_URL,
                     wait_until="domcontentloaded",
                     timeout=60000,
@@ -3403,18 +3353,26 @@ def main() -> None:
                 finish_data_updates(page, context, initial_error=20)
                 return
 
-            _LOGGER.info(
-                "URL actual: %s",
-                page.url,
-            )
+            code = classify_navigation(response)
+            if code == 83:
+                fail(context, 83, "Canal ha restringido el acceso (HTTP 403/429); sin reintento rápido.")
+            if code:
+                finish_data_updates(page, context, initial_error=code)
+                return
+
+            _LOGGER.info("Página de consumo: %s", urlsplit(page.url).path)
 
             # ------------------------------------------------
             # Validar autenticación
             # ------------------------------------------------
 
-            if not session_is_valid(
-                page
-            ):
+            if not session_is_valid(page):
+
+                if not page_requires_login(page):
+                    if is_canal_url(page.url):
+                        finish_data_updates(page, context, initial_error=82)
+                        return
+                    fail(context, 82, "Navegación fuera de Canal; no se enviarán credenciales.")
 
                 trigger_reason = (
                     "session_expired"
@@ -3447,7 +3405,7 @@ def main() -> None:
 
                         try:
 
-                            page.goto(
+                            recovery_response = page.goto(
                                 CONSUMO_URL,
                                 wait_until="domcontentloaded",
                                 timeout=60000,
@@ -3458,25 +3416,22 @@ def main() -> None:
                             )
 
                         except PlaywrightTimeoutError:
+                            finish_data_updates(page, context, initial_error=20)
+                            return
 
-                            fail(
-                                context,
-                                30,
-                                (
-                                    "El login automático pareció "
-                                    "correcto, pero no se pudo "
-                                    "volver a abrir Telelecturas."
-                                ),
-                                auth=True,
-                                auth_reason=(
-                                    "auth_recovery_validation_failed"
-                                ),
-                            )
+                        code = classify_navigation(recovery_response)
+                        if code == 83:
+                            fail(context, 83, "Canal ha restringido el acceso (HTTP 403/429).")
+                        if code:
+                            finish_data_updates(page, context, initial_error=code)
+                            return
 
                         if not session_is_valid(
                             page
                         ):
 
+                            if not page_requires_login(page):
+                                fail(context, 82, "No se pudo confirmar la sesión tras volver a Telelecturas.")
                             fail(
                                 context,
                                 30,
@@ -3555,6 +3510,11 @@ def main() -> None:
                 "Sesión autenticada correctamente."
             )
 
+            # Guardar y rearmar al confirmar la sesión, aunque después
+            # fallen las telelecturas o la facturación.
+            save_updated_session(context, page)
+            clear_auth_required_event_marker()
+            clear_auto_relogin_attempt_marker()
             finish_data_updates(page, context)
 
         finally:

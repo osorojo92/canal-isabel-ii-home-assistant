@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 # ============================================================
@@ -256,46 +257,42 @@ def captcha_is_visible(
         return False
 
 
-def _session_is_valid(
-    page,
-) -> bool:
+CANAL_HOST = "oficinavirtual.canaldeisabelsegunda.es"
 
+
+def is_canal_url(url: str) -> bool:
     try:
+        parsed = urlsplit(url)
+        return parsed.scheme == "https" and parsed.netloc.lower() == CANAL_HOST
+    except (TypeError, ValueError, AttributeError):
+        return False
 
-        url = (
-            page.url
-            .lower()
-        )
 
-        if (
-            "/group/ovir/" in url
-            and "/login" not in url
-        ):
-            return True
+def is_private_url(url: str) -> bool:
+    if not is_canal_url(url):
+        return False
+    path = urlsplit(url).path.lower()
+    return path.startswith("/group/ovir/") and "login" not in path.split("/")
 
-    except Exception:
-        pass
 
+def page_requires_login(page) -> bool:
+    """No enviar credenciales si se llegó a una página ajena o indeterminada."""
+    if not is_canal_url(page.url):
+        return False
+    if "login" in urlsplit(page.url).path.lower().split("/"):
+        return True
     try:
-
-        real_url = (
-            page
-            .evaluate(
-                "() => window.location.href"
-            )
-            .lower()
-        )
-
-        if (
-            "/group/ovir/" in real_url
-            and "/login" not in real_url
-        ):
-            return True
-
+        fields = page.locator('input[type="password"]')
+        return any(fields.nth(i).is_visible() for i in range(fields.count()))
     except Exception:
-        pass
+        return False
 
-    return False
+
+def _session_is_valid(page) -> bool:
+    try:
+        return is_private_url(page.url) and not page_requires_login(page)
+    except Exception:
+        return False
 
 
 def _dismiss_cookie_banner(
@@ -668,6 +665,12 @@ def attempt_auto_relogin(
             ),
         }
 
+    if not is_canal_url(page.url):
+        return {
+            "success": False, "reason": "unexpected_origin",
+            "message": "No se enviarán credenciales fuera de la oficina virtual de Canal.",
+        }
+
     username = options["username"]
     password = options["password"]
     user_type = options["user_type"]
@@ -844,6 +847,12 @@ def attempt_auto_relogin(
 
     try:
 
+        if not is_canal_url(page.url):
+            return {
+                "success": False, "reason": "unexpected_origin",
+                "message": "Se canceló el rellenado por una navegación fuera de Canal.",
+            }
+
         username_field.fill(
             username
         )
@@ -919,6 +928,17 @@ def attempt_auto_relogin(
             page
         )
 
+        if not is_canal_url(page.url):
+            return {
+                "success": False, "reason": "unexpected_origin",
+                "message": "Se canceló el envío por una navegación fuera de Canal.",
+            }
+        if captcha_is_visible(page):
+            return {
+                "success": False, "reason": "captcha_required",
+                "message": "Canal solicita CAPTCHA. Es necesaria autenticación manual.",
+            }
+
         _LOGGER.info(
             "Enviando formulario de autenticación."
         )
@@ -945,7 +965,7 @@ def attempt_auto_relogin(
 
     # Canal puede tardar varios segundos en completar la navegación.
     for _ in range(
-        20
+        45
     ):
 
         page.wait_for_timeout(

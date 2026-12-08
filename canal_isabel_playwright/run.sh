@@ -299,6 +299,8 @@ fi
 # BUCLE AUTOMÁTICO
 # ============================================================
 
+RETRY_USED=0
+
 while true
 do
 
@@ -337,10 +339,24 @@ do
 
 
     echo
-    echo "Próxima ejecución dentro de ${INTERVAL_HOURS} horas."
-    echo
-
-
-    sleep "$INTERVAL_SECONDS"
+    # La espera acepta una señal local vacía, con enfriamiento de cinco
+    # minutos. El bucle sigue siendo el único que lanza Chromium.
+    NEXT_REASON="$(python3 /app/refresh_scheduler.py "$INTERVAL_SECONDS" "$EXIT_CODE" "$RETRY_USED")"
+    case "$NEXT_REASON" in
+        retry)
+            RETRY_USED=1
+            ;;
+        scheduled)
+            RETRY_USED=0
+            ;;
+        manual)
+            # La petición manual no rearma el presupuesto de reintentos.
+            ;;
+        *)
+            echo "No se pudo planificar la espera; se conserva el intervalo normal."
+            sleep "$INTERVAL_SECONDS"
+            RETRY_USED=0
+            ;;
+    esac
 
 done

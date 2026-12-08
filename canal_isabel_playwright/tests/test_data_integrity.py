@@ -157,6 +157,7 @@ class DataIntegrityTests(unittest.TestCase):
         app.FACTURAS_CSV_FILE.write_text("anterior")
         app.FACTURAS_FILE.write_text('{"estado":"ok","fecha_ultima_factura":"2026-10-01"}')
         page = Mock()
+        page.goto.return_value.status = 200
         def invalid_download(page, destination):
             destination.write_text(
                 "FACTURA,FECHA,IMPORTE,CONSUMO\nF1,01/12/2026,20,10\nF2,invalid,4,3\n")
@@ -183,6 +184,34 @@ class DataIntegrityTests(unittest.TestCase):
             self.assertEqual(error.exception.code, 20)
             hourly.assert_not_called()
             invoices.assert_called_once()
+
+    def test_navigation_http_classification(self):
+        for status, expected in ((200, 0), (403, 83), (429, 83), (500, 20),
+                                 (408, 20), (404, 82)):
+            with self.subTest(status=status):
+                self.assertEqual(app.classify_navigation(Mock(status=status)), expected)
+        self.assertEqual(app.classify_navigation(None), 20)
+
+    def test_current_invoices_keep_partial_state(self):
+        with patch.object(app, "process_hourly", side_effect=SystemExit(40)), \
+             patch.object(app, "download_and_process_invoices", return_value="omitido"), \
+             patch.object(app, "data_freshness", side_effect=[
+                 {"datos_validos": True, "desactualizados": True},
+                 {"datos_validos": True, "desactualizados": False}]), \
+             patch.object(app, "write_status") as status:
+            with self.assertRaises(SystemExit) as error:
+                app.finish_data_updates(Mock(), Mock())
+            self.assertEqual(error.exception.code, 40)
+            self.assertEqual(status.call_args.args[0], "parcial")
+
+    def test_invoice_access_restricted_prevents_fast_retry(self):
+        with patch.object(app, "process_hourly", side_effect=SystemExit(20)), \
+             patch.object(app, "download_and_process_invoices",
+                          side_effect=app.AccessRestricted("HTTP 429")), \
+             patch.object(app, "write_status"):
+            with self.assertRaises(SystemExit) as error:
+                app.finish_data_updates(Mock(), Mock())
+            self.assertEqual(error.exception.code, 83)
 
     def test_permissions_preserved(self):
         app.CSV_FILE.write_text("anterior")

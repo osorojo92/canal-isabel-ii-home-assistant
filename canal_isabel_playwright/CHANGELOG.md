@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.4.1] - 2026-12-08
+
+### Changed
+
+- Guardar el estado de sesión y rearmar avisos al confirmar una sesión válida, independientemente de las descargas. El perfil persistente sigue siendo la fuente de verdad; una copia JSON ilegible no impide arrancar.
+- Validar el origen antes de rellenar/enviar credenciales, ampliar la espera tras un único envío a 45 segundos y conservar la intervención manual para CAPTCHA.
+- Separar fallos de navegación, páginas no reconocidas y restricciones HTTP 403/429 de errores de autenticación. Reducir el registro de URLs y eliminar cuerpos POST de diagnóstico.
+- Un reintento automático a los cinco minutos para códigos 20 y 60 por ciclo; no repetir rápidamente errores de autenticación, selectores o validación.
+- Solicitud local de actualización bajo demanda: fichero vacío solicitar_actualizacion en /share/canal_isabel_ii/. Se consume una única vez, caduca a los 15 minutos, respeta cinco minutos de enfriamiento y no permite ejecuciones simultáneas. Se descarta durante espera por autenticación o restricción HTTP.
+- Estado parcial cuando fallan las telelecturas pero se conserva una facturación válida ya consultada hoy.
+
+### Validation
+
+- Pruebas de planificación, peticiones locales y clasificación de sesión. Sin cambios en formatos CSV, históricos, selectores ni opciones existentes.
+
+
 ## [1.4.0] - 2026-12-05
 
 ### Changed
